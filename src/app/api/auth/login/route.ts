@@ -1,0 +1,95 @@
+import { NextRequest, NextResponse } from "next/server";
+import bcrypt from "bcryptjs";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { createSession, SESSION_COOKIE_NAME } from "@/lib/auth";
+import {
+  checkLoginRateLimit,
+  recordFailedLogin,
+  clearFailedLogin,
+} from "@/lib/redis";
+
+const loginSchema = z.object({
+  email: z.string().email("Correo inválido"),
+  password: z.string().min(1, "Contraseña requerida"),
+});
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const parsed = loginSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Ingresa un correo y contraseña válidos." },
+        { status: 400 }
+      );
+    }
+
+    const email = parsed.data.email.trim().toLowerCase();
+    const ip = req.headers.get("x-forwarded-for") || "local";
+    const rateKey = `${ip}:${email}`;
+
+    const rate = await checkLoginRateLimit(rateKey);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        {
+          error: `Demasiados intentos fallidos. Intenta nuevamente en ${Math.ceil(
+            rate.retryAfterSeconds / 60
+          )} minutos.`,
+        },
+        { status: 429 }
+      );
+    }
+
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user || !user.active) {
+      await recordFailedLogin(rateKey);
+      return NextResponse.json(
+        { error: "Credenciales incorrectas o usuario inactivo." },
+        { status: 401 }
+      );
+    }
+
+    const valid = await bcrypt.compare(parsed.data.password, user.passwordHash);
+    if (!valid) {
+      await recordFailedLogin(rateKey);
+      return NextResponse.json(
+        { error: "Credenciales incorrectas." },
+        { status: 401 }
+      );
+    }
+
+    await clearFailedLogin(rateKey);
+    const token = await createSession({
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+    });
+
+    const res = NextResponse.json({
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+      },
+    });
+
+    res.cookies.set(SESSION_COOKIE_NAME, token, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: false, // Permite acceso HTTP en red local LAN
+      path: "/",
+      maxAge: 60 * 60 * 12,
+    });
+
+    return res;
+  } catch (err) {
+    console.error("Login error:", err);
+    return NextResponse.json(
+      { error: "Error interno al iniciar sesión." },
+      { status: 500 }
+    );
+  }
+}
