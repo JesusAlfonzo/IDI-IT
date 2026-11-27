@@ -66,20 +66,98 @@ enum ReportType {
   PERSONALIZADO
 }
 
-model User {
-  id           Int           @id @default(autoincrement())
-  name         String
-  email        String        @unique
-  passwordHash String        @map("password_hash")
-  role         Role          @default(TECH)
-  active       Boolean       @default(true)
-  createdAt    DateTime      @default(now()) @map("created_at")
-  updatedAt    DateTime      @updatedAt @map("updated_at")
+enum MonitorMethod {
+  PING
+  TCP
+  HTTP
+}
 
-  maintenances Maintenance[] @relation("MaintenanceTechnician")
-  tickets      Ticket[]      @relation("TicketAssignee")
-  reports      Report[]      @relation("ReportAuthor")
-  assignments  Assignment[]  @relation("AssignmentCreator")
+enum HostState {
+  UP
+  DOWN
+  UNKNOWN
+}
+
+enum LicenseType {
+  SUSCRIPCION
+  PERPETUA
+  OEM
+  VOLUMEN
+  GRATUITA
+}
+
+enum BillingCycle {
+  MENSUAL
+  TRIMESTRAL
+  ANUAL
+  UNICO
+}
+
+enum ContractType {
+  INTERNET
+  TELEFONIA
+  MANTENIMIENTO
+  SOPORTE
+  RENTA_EQUIPOS
+  HOSTING_CLOUD
+  SEGURIDAD
+  OTRO
+}
+
+enum StockCategory {
+  TONER_TINTA
+  CABLE
+  ALMACENAMIENTO
+  MEMORIA
+  PERIFERICO
+  REPUESTO
+  RED
+  ENERGIA
+  OTRO
+}
+
+enum MovementType {
+  ENTRADA
+  SALIDA
+  TRANSFERENCIA
+  AJUSTE
+}
+
+enum VaultKind {
+  LOGIN
+  WIFI
+  SERVIDOR
+  CUENTA_CLOUD
+  API_KEY
+  NOTA_SEGURA
+}
+
+enum VaultVisibility {
+  COMPARTIDA
+  SOLO_ADMIN
+}
+
+model User {
+  id             Int           @id @default(autoincrement())
+  name           String
+  email          String        @unique
+  passwordHash   String        @map("password_hash")
+  role           Role          @default(TECH)
+  active         Boolean       @default(true)
+  telegramChatId String?       @map("telegram_chat_id")
+  notifyEmail    Boolean       @default(true) @map("notify_email")
+  notifyTelegram Boolean       @default(true) @map("notify_telegram")
+  lastLoginAt    DateTime?     @map("last_login_at")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  maintenances   Maintenance[] @relation("MaintenanceTechnician")
+  tickets        Ticket[]      @relation("TicketAssignee")
+  reports        Report[]      @relation("ReportAuthor")
+  assignments    Assignment[]  @relation("AssignmentCreator")
+  auditLogs      AuditLog[]
+  ticketEvents   TicketEvent[]
+  kbArticles     KbArticle[]
 
   @@map("users")
 }
@@ -105,9 +183,10 @@ model Employee {
   departmentId Int?         @map("department_id")
   createdAt    DateTime     @default(now()) @map("created_at")
 
-  department   Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  department   Department?   @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   assets       Asset[]
   assignments  Assignment[]
+  licenseSeats LicenseSeat[]
 
   @@map("employees")
 }
@@ -129,21 +208,49 @@ model Asset {
   purchaseDate       DateTime?       @map("purchase_date")
   warrantyExpiry     DateTime?       @map("warranty_expiry")
   supplier           String?
+  supplierId         Int?            @map("supplier_id")
   purchaseCost       Decimal?        @map("purchase_cost") @db.Decimal(12, 2)
+  currency           String          @default("USD")
   notes              String?
+  monitorEnabled     Boolean         @default(false) @map("monitor_enabled")
+  monitorHost        String?         @map("monitor_host")
+  monitorMethod      MonitorMethod   @default(PING) @map("monitor_method")
+  monitorPort        Int?            @map("monitor_port")
+  isCritical         Boolean         @default(false) @map("is_critical")
+  hostState          HostState       @default(UNKNOWN) @map("host_state")
+  lastSeenAt         DateTime?       @map("last_seen_at")
+  lastLatencyMs      Int?            @map("last_latency_ms")
+  stateChangedAt     DateTime?       @map("state_changed_at")
+  consecutiveFails   Int             @default(0) @map("consecutive_fails")
+  hostname           String?
+  agentVersion       String?         @map("agent_version")
+  agentLastSeenAt    DateTime?       @map("agent_last_seen_at")
+  agentSnapshot      Json?           @map("agent_snapshot")
+  parentAssetId      Int?            @map("parent_asset_id")
+  uplinkPort         String?         @map("uplink_port")
   createdAt          DateTime        @default(now()) @map("created_at")
   updatedAt          DateTime        @updatedAt @map("updated_at")
 
   department         Department?     @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   assignedEmployee   Employee?       @relation(fields: [assignedEmployeeId], references: [id], onDelete: SetNull)
+  supplierRef        Supplier?       @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  parentAsset        Asset?          @relation("NetworkTopology", fields: [parentAssetId], references: [id], onDelete: SetNull)
+  childAssets        Asset[]         @relation("NetworkTopology")
   software           AssetSoftware[]
   maintenances       Maintenance[]
   tickets            Ticket[]
   assignments        Assignment[]
+  monitorChecks      MonitorCheck[]
+  licenseSeats       LicenseSeat[]
+  stockMovements     StockMovement[]
+  vaultItems         VaultItem[]
+  agentReports       AgentReport[]
+  ipReservations     IpReservation[]
 
   @@index([category])
   @@index([status])
   @@index([serialNumber])
+  @@index([monitorEnabled])
   @@map("assets")
 }
 
@@ -196,11 +303,13 @@ model Maintenance {
   description   String
   partsReplaced String?           @map("parts_replaced")
   cost          Decimal?          @db.Decimal(12, 2)
+  currency      String            @default("USD")
   createdAt     DateTime          @default(now()) @map("created_at")
   updatedAt     DateTime          @updatedAt @map("updated_at")
 
-  asset         Asset             @relation(fields: [assetId], references: [id], onDelete: Cascade)
-  technician    User?             @relation("MaintenanceTechnician", fields: [technicianId], references: [id], onDelete: SetNull)
+  asset          Asset            @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  technician     User?            @relation("MaintenanceTechnician", fields: [technicianId], references: [id], onDelete: SetNull)
+  stockMovements StockMovement[]
 
   @@index([assetId])
   @@index([status])
@@ -209,26 +318,37 @@ model Maintenance {
 }
 
 model Ticket {
-  id             Int            @id @default(autoincrement())
-  ticketCode     String         @unique @map("ticket_code")
-  assetId        Int?           @map("asset_id")
-  reporterName   String         @map("reporter_name")
-  departmentName String?        @map("department_name")
-  title          String
-  description    String
-  priority       TicketPriority @default(MEDIA)
-  status         TicketStatus   @default(ABIERTO)
-  assignedToId   Int?           @map("assigned_to_id")
-  resolution     String?
-  createdAt      DateTime       @default(now()) @map("created_at")
-  resolvedAt     DateTime?      @map("resolved_at")
-  updatedAt      DateTime       @updatedAt @map("updated_at")
+  id                    Int            @id @default(autoincrement())
+  ticketCode            String         @unique @map("ticket_code")
+  assetId               Int?           @map("asset_id")
+  reporterName          String         @map("reporter_name")
+  departmentName        String?        @map("department_name")
+  title                 String
+  description           String
+  priority              TicketPriority @default(MEDIA)
+  status                TicketStatus   @default(ABIERTO)
+  assignedToId          Int?           @map("assigned_to_id")
+  resolution            String?
+  source                String         @default("MANUAL")
+  firstResponseAt       DateTime?      @map("first_response_at")
+  responseDueAt         DateTime?      @map("response_due_at")
+  resolutionDueAt       DateTime?      @map("resolution_due_at")
+  slaResponseBreached   Boolean        @default(false) @map("sla_response_breached")
+  slaResolutionBreached Boolean        @default(false) @map("sla_resolution_breached")
+  slaWarnedAt           DateTime?      @map("sla_warned_at")
+  createdAt             DateTime       @default(now()) @map("created_at")
+  resolvedAt            DateTime?      @map("resolved_at")
+  updatedAt             DateTime       @updatedAt @map("updated_at")
 
-  asset          Asset?         @relation(fields: [assetId], references: [id], onDelete: SetNull)
-  assignedTo     User?          @relation("TicketAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  asset                 Asset?          @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  assignedTo            User?           @relation("TicketAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  events                TicketEvent[]
+  stockMovements        StockMovement[]
+  kbArticles            KbArticle[]
 
   @@index([status])
   @@index([priority])
+  @@index([resolutionDueAt])
   @@map("tickets")
 }
 
@@ -251,4 +371,405 @@ model Report {
   author          User?      @relation("ReportAuthor", fields: [authorId], references: [id], onDelete: SetNull)
 
   @@map("reports")
+}
+
+model AuditLog {
+  id          Int      @id @default(autoincrement())
+  userId      Int?     @map("user_id")
+  userName    String?  @map("user_name")
+  action      String
+  entity      String
+  entityId    String?  @map("entity_id")
+  entityLabel String?  @map("entity_label")
+  changes     Json?
+  ip          String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+  @@index([action])
+  @@map("audit_logs")
+}
+
+model Setting {
+  key       String   @id
+  value     String
+  encrypted Boolean  @default(false)
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("settings")
+}
+
+model NotificationLog {
+  id        Int      @id @default(autoincrement())
+  channel   String
+  event     String
+  recipient String
+  message   String
+  success   Boolean
+  error     String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("notification_logs")
+}
+
+model MonitorCheck {
+  id        BigInt   @id @default(autoincrement())
+  assetId   Int      @map("asset_id")
+  up        Boolean
+  latencyMs Int?     @map("latency_ms")
+  checkedAt DateTime @default(now()) @map("checked_at")
+
+  asset     Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([assetId, checkedAt])
+  @@map("monitor_checks")
+}
+
+model SlaPolicy {
+  priority          TicketPriority @id
+  responseMinutes   Int            @map("response_minutes")
+  resolutionMinutes Int            @map("resolution_minutes")
+  businessHoursOnly Boolean        @default(true) @map("business_hours_only")
+
+  @@map("sla_policies")
+}
+
+model TicketEvent {
+  id        Int      @id @default(autoincrement())
+  ticketId  Int      @map("ticket_id")
+  userId    Int?     @map("user_id")
+  userName  String?  @map("user_name")
+  type      String
+  message   String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([ticketId])
+  @@map("ticket_events")
+}
+
+model Supplier {
+  id             Int         @id @default(autoincrement())
+  name           String      @unique
+  category       String?
+  taxId          String?     @map("tax_id")
+  contactName    String?     @map("contact_name")
+  phone          String?
+  email          String?
+  supportPhone   String?     @map("support_phone")
+  supportEmail   String?     @map("support_email")
+  portalUrl      String?     @map("portal_url")
+  accountNumber  String?     @map("account_number")
+  slaDescription String?     @map("sla_description")
+  notes          String?
+  active         Boolean     @default(true)
+  createdAt      DateTime    @default(now()) @map("created_at")
+
+  licenses       License[]
+  contracts      Contract[]
+  stockItems     StockItem[]
+  assets         Asset[]
+
+  @@map("suppliers")
+}
+
+model License {
+  id            Int           @id @default(autoincrement())
+  name          String
+  vendor        String?
+  supplierId    Int?          @map("supplier_id")
+  licenseType   LicenseType   @default(SUSCRIPCION) @map("license_type")
+  seatsTotal    Int           @default(1) @map("seats_total")
+  licenseKeyEnc String?       @map("license_key_enc")
+  accountEmail  String?       @map("account_email")
+  startDate     DateTime?     @map("start_date")
+  expiryDate    DateTime?     @map("expiry_date")
+  autoRenew     Boolean       @default(false) @map("auto_renew")
+  cost          Decimal?      @db.Decimal(12, 2)
+  currency      String        @default("USD")
+  billingCycle  BillingCycle  @default(ANUAL) @map("billing_cycle")
+  notes         String?
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  supplier      Supplier?     @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  seats         LicenseSeat[]
+
+  @@index([expiryDate])
+  @@map("licenses")
+}
+
+model LicenseSeat {
+  id         Int       @id @default(autoincrement())
+  licenseId  Int       @map("license_id")
+  assetId    Int?      @map("asset_id")
+  employeeId Int?      @map("employee_id")
+  assignedAt DateTime  @default(now()) @map("assigned_at")
+  releasedAt DateTime? @map("released_at")
+  notes      String?
+
+  license    License   @relation(fields: [licenseId], references: [id], onDelete: Cascade)
+  asset      Asset?    @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  employee   Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+
+  @@index([licenseId, releasedAt])
+  @@map("license_seats")
+}
+
+model Contract {
+  id             Int          @id @default(autoincrement())
+  title          String
+  contractNumber String?      @map("contract_number")
+  type           ContractType @default(OTRO)
+  supplierId     Int?         @map("supplier_id")
+  startDate      DateTime     @map("start_date")
+  endDate        DateTime?    @map("end_date")
+  noticeDays     Int          @default(30) @map("notice_days")
+  autoRenew      Boolean      @default(false) @map("auto_renew")
+  cost           Decimal?     @db.Decimal(12, 2)
+  currency       String       @default("USD")
+  billingCycle   BillingCycle @default(MENSUAL) @map("billing_cycle")
+  coverage       String?
+  documentUrl    String?      @map("document_url")
+  notes          String?
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  supplier       Supplier?    @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  attachments    Attachment[]
+
+  @@index([endDate])
+  @@map("contracts")
+}
+
+model Attachment {
+  id          Int        @id @default(autoincrement())
+  contractId  Int?       @map("contract_id")
+  kbArticleId Int?       @map("kb_article_id")
+  fileName    String     @map("file_name")
+  storedPath  String     @map("stored_path")
+  mimeType    String     @map("mime_type")
+  sizeBytes   Int        @map("size_bytes")
+  uploadedBy  Int?       @map("uploaded_by")
+  createdAt   DateTime   @default(now()) @map("created_at")
+
+  contract    Contract?  @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  kbArticle   KbArticle? @relation(fields: [kbArticleId], references: [id], onDelete: Cascade)
+
+  @@map("attachments")
+}
+
+model StockLocation {
+  id        Int             @id @default(autoincrement())
+  name      String          @unique
+  details   String?
+  active    Boolean         @default(true)
+
+  levels    StockLevel[]
+  movements StockMovement[] @relation("MovementLocation")
+  incoming  StockMovement[] @relation("MovementToLocation")
+
+  @@map("stock_locations")
+}
+
+model StockItem {
+  id             Int             @id @default(autoincrement())
+  sku            String          @unique
+  name           String
+  category       StockCategory
+  unit           String          @default("unidad")
+  minStock       Int             @default(1) @map("min_stock")
+  compatibleWith String?         @map("compatible_with")
+  supplierId     Int?            @map("supplier_id")
+  unitCost       Decimal?        @map("unit_cost") @db.Decimal(12, 2)
+  currency       String          @default("USD")
+  active         Boolean         @default(true)
+  notes          String?
+  createdAt      DateTime        @default(now()) @map("created_at")
+
+  supplier       Supplier?       @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  levels         StockLevel[]
+  movements      StockMovement[]
+
+  @@map("stock_items")
+}
+
+model StockLevel {
+  itemId     Int @map("item_id")
+  locationId Int @map("location_id")
+  quantity   Int @default(0)
+
+  item       StockItem     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  location   StockLocation @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@id([itemId, locationId])
+  @@map("stock_levels")
+}
+
+model StockMovement {
+  id            Int            @id @default(autoincrement())
+  itemId        Int            @map("item_id")
+  type          MovementType
+  quantity      Int
+  locationId    Int            @map("location_id")
+  toLocationId  Int?           @map("to_location_id")
+  unitCost      Decimal?       @map("unit_cost") @db.Decimal(12, 2)
+  currency      String?
+  ticketId      Int?           @map("ticket_id")
+  maintenanceId Int?           @map("maintenance_id")
+  assetId       Int?           @map("asset_id")
+  userId        Int?           @map("user_id")
+  reference     String?
+  notes         String?
+  createdAt     DateTime       @default(now()) @map("created_at")
+
+  item          StockItem      @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  location      StockLocation  @relation("MovementLocation", fields: [locationId], references: [id])
+  toLocation    StockLocation? @relation("MovementToLocation", fields: [toLocationId], references: [id])
+  ticket        Ticket?        @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  maintenance   Maintenance?   @relation(fields: [maintenanceId], references: [id], onDelete: SetNull)
+  asset         Asset?         @relation(fields: [assetId], references: [id], onDelete: SetNull)
+
+  @@index([itemId, createdAt])
+  @@map("stock_movements")
+}
+
+model VaultFolder {
+  id        Int         @id @default(autoincrement())
+  name      String      @unique
+  icon      String?
+  sortOrder Int         @default(0) @map("sort_order")
+
+  items     VaultItem[]
+
+  @@map("vault_folders")
+}
+
+model VaultItem {
+  id                Int             @id @default(autoincrement())
+  folderId          Int?            @map("folder_id")
+  title             String
+  kind              VaultKind       @default(LOGIN)
+  username          String?
+  secretEnc         String          @map("secret_enc")
+  url               String?
+  host              String?
+  notesEnc          String?         @map("notes_enc")
+  assetId           Int?            @map("asset_id")
+  visibility        VaultVisibility @default(COMPARTIDA)
+  rotateEveryDays   Int?            @map("rotate_every_days")
+  passwordChangedAt DateTime        @default(now()) @map("password_changed_at")
+  createdById       Int?            @map("created_by_id")
+  updatedById       Int?            @map("updated_by_id")
+  lastViewedAt      DateTime?       @map("last_viewed_at")
+  createdAt         DateTime        @default(now()) @map("created_at")
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+
+  folder            VaultFolder?    @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  asset             Asset?          @relation(fields: [assetId], references: [id], onDelete: SetNull)
+
+  @@index([folderId])
+  @@map("vault_items")
+}
+
+model AgentReport {
+  id          Int      @id @default(autoincrement())
+  assetId     Int      @map("asset_id")
+  ipAddress   String?  @map("ip_address")
+  loggedUser  String?  @map("logged_user")
+  ramGb       Float?   @map("ram_gb")
+  diskFreePct Float?   @map("disk_free_pct")
+  avActive    Boolean? @map("av_active")
+  uptimeDays  Float?   @map("uptime_days")
+  anomalies   Json?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  asset       Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([assetId, createdAt])
+  @@map("agent_reports")
+}
+
+model KbArticle {
+  id             Int          @id @default(autoincrement())
+  slug           String       @unique
+  title          String
+  category       String
+  tags           String[]     @default([])
+  problem        String
+  solution       String
+  sourceTicketId Int?         @map("source_ticket_id")
+  authorId       Int?         @map("author_id")
+  helpfulCount   Int          @default(0) @map("helpful_count")
+  viewsCount     Int          @default(0) @map("views_count")
+  pinned         Boolean      @default(false)
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  author         User?        @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  sourceTicket   Ticket?      @relation(fields: [sourceTicketId], references: [id], onDelete: SetNull)
+  attachments    Attachment[]
+
+  @@index([category])
+  @@map("kb_articles")
+}
+
+model Subnet {
+  id           Int              @id @default(autoincrement())
+  name         String
+  cidr         String           @unique
+  vlanId       Int?             @map("vlan_id")
+  gateway      String?
+  dnsServers   String?          @map("dns_servers")
+  dhcpStart    String?          @map("dhcp_start")
+  dhcpEnd      String?          @map("dhcp_end")
+  location     String?
+  notes        String?
+  lastScanAt   DateTime?        @map("last_scan_at")
+  createdAt    DateTime         @default(now()) @map("created_at")
+
+  reservations IpReservation[]
+  discovered   DiscoveredHost[]
+
+  @@map("subnets")
+}
+
+model IpReservation {
+  id         Int      @id @default(autoincrement())
+  subnetId   Int      @map("subnet_id")
+  ipAddress  String   @map("ip_address")
+  label      String
+  macAddress String?  @map("mac_address")
+  assetId    Int?     @map("asset_id")
+  notes      String?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  subnet     Subnet   @relation(fields: [subnetId], references: [id], onDelete: Cascade)
+  asset      Asset?   @relation(fields: [assetId], references: [id], onDelete: SetNull)
+
+  @@unique([subnetId, ipAddress])
+  @@map("ip_reservations")
+}
+
+model DiscoveredHost {
+  id          Int      @id @default(autoincrement())
+  subnetId    Int      @map("subnet_id")
+  ipAddress   String   @map("ip_address")
+  macAddress  String?  @map("mac_address")
+  hostname    String?
+  latencyMs   Int?     @map("latency_ms")
+  alive       Boolean  @default(true)
+  firstSeenAt DateTime @default(now()) @map("first_seen_at")
+  lastSeenAt  DateTime @default(now()) @map("last_seen_at")
+
+  subnet      Subnet   @relation(fields: [subnetId], references: [id], onDelete: Cascade)
+
+  @@unique([subnetId, ipAddress])
+  @@map("discovered_hosts")
 }

@@ -1,10 +1,9 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import Link from "next/link";
 import { useParams } from "next/navigation";
+import { toast } from "sonner";
 import {
-  ArrowLeft,
   Printer,
   MessageCircle,
   Mail,
@@ -13,6 +12,10 @@ import {
   Server,
 } from "lucide-react";
 import { formatDateES } from "@/lib/constants";
+import { PageHeader } from "@/components/shared/page-header";
+import { PageLoadingSkeleton } from "@/components/shared/loading-skeleton";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 
 interface ReportDetail {
   id: number;
@@ -46,8 +49,13 @@ export default function ReportDetailPage() {
       .catch(() => setLoading(false));
   }, [params.id]);
 
-  if (loading) return <div className="p-6 text-slate-500">Cargando informe...</div>;
-  if (!report) return <div className="p-6 text-rose-600">Informe no encontrado.</div>;
+  if (loading) return <PageLoadingSkeleton cards={0} />;
+  if (!report)
+    return (
+      <Card className="p-6 text-sm text-destructive">
+        Informe no encontrado.
+      </Card>
+    );
 
   const m = report.metricsSnapshot || {};
   const hasMetrics = m.totalAssets !== undefined;
@@ -60,7 +68,9 @@ export default function ReportDetailPage() {
     (hasMetrics
       ? `\n📊 *Indicadores TI:*\n• Total Equipos: ${m.totalAssets} (${m.operationalAssets || 0} operativos)\n• Tickets abiertos: ${m.openTickets || 0}\n• Mantenimientos pendientes: ${m.pendingMaintenances || 0}\n`
       : "") +
-    (report.recommendations ? `\n*Recomendaciones:*\n${report.recommendations}\n` : "") +
+    (report.recommendations
+      ? `\n*Recomendaciones:*\n${report.recommendations}\n`
+      : "") +
     `\n— ${report.author?.name || "Departamento de TI"}`;
 
   const waUrl = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
@@ -71,92 +81,95 @@ export default function ReportDetailPage() {
   async function copySummary() {
     await navigator.clipboard.writeText(shareText);
     setCopied(true);
+    toast.success("Resumen copiado al portapapeles");
     setTimeout(() => setCopied(false), 2000);
   }
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
-      {/* Action Bar */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-3">
-        <Link
-          href="/reportes"
-          className="inline-flex items-center gap-2 text-sm text-slate-600 hover:text-slate-900 font-medium"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Volver a Reportes
-        </Link>
-
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold cursor-pointer"
-          >
-            <Printer className="w-4 h-4" />
-            Imprimir / Guardar PDF
-          </button>
-          <a
-            href={waUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold"
-          >
-            <MessageCircle className="w-4 h-4" />
-            Enviar por WhatsApp
-          </a>
-          <a
-            href={mailUrl}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"
-          >
-            <Mail className="w-4 h-4" />
-            Enviar por Correo
-          </a>
-          <button
-            onClick={copySummary}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium cursor-pointer"
-          >
-            {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-            {copied ? "Copiado" : "Copiar texto"}
-          </button>
-        </div>
+      <div className="no-print">
+        <PageHeader
+          backHref="/reportes"
+          backLabel="Volver a reportes"
+          title={report.title}
+          actions={
+            <>
+              <Button size="sm" onClick={() => window.print()}>
+                <Printer className="size-3.5" />
+                Imprimir / PDF
+              </Button>
+              <Button variant="outline" size="sm" asChild>
+                <a href={waUrl} target="_blank" rel="noreferrer">
+                  <MessageCircle className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                  WhatsApp
+                </a>
+              </Button>
+              <Button variant="outline" size="sm" asChild>
+                <a href={mailUrl}>
+                  <Mail className="size-3.5" />
+                  Correo
+                </a>
+              </Button>
+              <Button variant="outline" size="sm" onClick={copySummary}>
+                {copied ? (
+                  <Check className="size-3.5 text-emerald-500" />
+                ) : (
+                  <Copy className="size-3.5" />
+                )}
+                {copied ? "Copiado" : "Copiar texto"}
+              </Button>
+            </>
+          }
+        />
       </div>
 
-      {/* Printable Document */}
-      <article className="print-card bg-white rounded-2xl border border-slate-200 shadow-sm p-8 sm:p-10 space-y-8">
+      {/* Printable Document Sheet (forced light surface even in Dark Mode) */}
+      <article className="print-card print-sheet rounded-2xl border border-zinc-200 shadow-xs p-8 sm:p-10 space-y-8">
         {/* Letterhead */}
-        <header className="border-b-2 border-slate-900 pb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <header className="border-b-2 border-zinc-900 pb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-slate-900 text-white flex items-center justify-center">
-              <Server className="w-6 h-6" />
+            <div className="size-10 rounded-xl bg-zinc-900 text-white flex items-center justify-center">
+              <Server className="size-5" />
             </div>
             <div>
-              <p className="text-xs font-bold tracking-widest uppercase text-blue-700">
+              <p className="text-[11px] font-bold tracking-widest uppercase text-zinc-500">
                 Departamento de Tecnología · IDI-IT
               </p>
-              <h1 className="text-xl font-bold text-slate-900">{report.title}</h1>
+              <h1 className="text-xl font-bold text-zinc-900">{report.title}</h1>
             </div>
           </div>
-          <div className="text-left sm:text-right text-xs text-slate-600 space-y-0.5">
-            <p className="font-mono font-bold text-sm text-slate-900">{report.reportCode}</p>
+          <div className="text-left sm:text-right text-xs text-zinc-600 space-y-0.5">
+            <p className="font-mono font-bold text-sm text-zinc-900">
+              {report.reportCode}
+            </p>
             <p>Fecha: {formatDateES(report.createdAt)}</p>
             <p>Tipo: {report.reportType}</p>
           </div>
         </header>
 
         {/* Meta grid */}
-        <section className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200 text-sm">
+        <section className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-zinc-50 p-4 rounded-xl border border-zinc-200 text-sm">
           <div>
-            <p className="text-xs text-slate-500 uppercase font-semibold">Dirigido a</p>
-            <p className="font-semibold text-slate-900 mt-0.5">{report.recipient}</p>
+            <p className="text-[11px] text-zinc-500 uppercase font-semibold">
+              Dirigido a
+            </p>
+            <p className="font-semibold text-zinc-900 mt-0.5">
+              {report.recipient}
+            </p>
           </div>
           <div>
-            <p className="text-xs text-slate-500 uppercase font-semibold">Elaborado por</p>
-            <p className="font-semibold text-slate-900 mt-0.5">
+            <p className="text-[11px] text-zinc-500 uppercase font-semibold">
+              Elaborado por
+            </p>
+            <p className="font-semibold text-zinc-900 mt-0.5">
               {report.author?.name || "Departamento de TI"}
             </p>
           </div>
           <div>
-            <p className="text-xs text-slate-500 uppercase font-semibold">Período</p>
-            <p className="font-medium text-slate-900 mt-0.5">
+            <p className="text-[11px] text-zinc-500 uppercase font-semibold">
+              Período
+            </p>
+            <p className="font-medium text-zinc-900 mt-0.5">
               {report.periodFrom || report.periodTo
                 ? `${formatDateES(report.periodFrom)} — ${formatDateES(report.periodTo)}`
                 : "General / Fecha de emisión"}
@@ -167,25 +180,33 @@ export default function ReportDetailPage() {
         {/* Metrics Snapshot */}
         {hasMetrics && (
           <section className="space-y-3">
-            <h2 className="text-sm font-bold uppercase tracking-wider text-slate-700">
-              Indicadores Clave de Infraestructura
+            <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-700">
+              Indicadores clave de infraestructura
             </h2>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="p-3.5 rounded-xl border border-slate-200 text-center">
-                <p className="text-2xl font-bold text-slate-900">{m.totalAssets}</p>
-                <p className="text-xs text-slate-500">Total Equipos</p>
+              <div className="p-3.5 rounded-xl border border-zinc-200 text-center">
+                <p className="text-2xl font-bold tabular-nums text-zinc-900">
+                  {m.totalAssets}
+                </p>
+                <p className="text-xs text-zinc-500">Total Equipos</p>
               </div>
-              <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/40 text-center">
-                <p className="text-2xl font-bold text-emerald-700">{m.operationalAssets || 0}</p>
-                <p className="text-xs text-slate-600">Operativos</p>
+              <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/50 text-center">
+                <p className="text-2xl font-bold tabular-nums text-emerald-700">
+                  {m.operationalAssets || 0}
+                </p>
+                <p className="text-xs text-zinc-600">Operativos</p>
               </div>
-              <div className="p-3.5 rounded-xl border border-rose-200 bg-rose-50/40 text-center">
-                <p className="text-2xl font-bold text-rose-700">{m.openTickets || 0}</p>
-                <p className="text-xs text-slate-600">Tickets Abiertos</p>
+              <div className="p-3.5 rounded-xl border border-rose-200 bg-rose-50/50 text-center">
+                <p className="text-2xl font-bold tabular-nums text-rose-700">
+                  {m.openTickets || 0}
+                </p>
+                <p className="text-xs text-zinc-600">Tickets Abiertos</p>
               </div>
-              <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/40 text-center">
-                <p className="text-2xl font-bold text-amber-700">{m.pendingMaintenances || 0}</p>
-                <p className="text-xs text-slate-600">Mant. Pendientes</p>
+              <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/50 text-center">
+                <p className="text-2xl font-bold tabular-nums text-amber-700">
+                  {m.pendingMaintenances || 0}
+                </p>
+                <p className="text-xs text-zinc-600">Mant. Pendientes</p>
               </div>
             </div>
           </section>
@@ -193,20 +214,20 @@ export default function ReportDetailPage() {
 
         {/* Executive Summary */}
         <section className="space-y-2">
-          <h2 className="text-sm font-bold uppercase tracking-wider text-slate-700">
-            1. Resumen Ejecutivo
+          <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-700">
+            1. Resumen ejecutivo
           </h2>
-          <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-line bg-blue-50/50 p-4 rounded-xl border border-blue-100">
+          <p className="text-sm text-zinc-800 leading-relaxed whitespace-pre-line bg-zinc-50 p-4 rounded-xl border border-zinc-200">
             {report.summary}
           </p>
         </section>
 
         {/* Body */}
         <section className="space-y-2">
-          <h2 className="text-sm font-bold uppercase tracking-wider text-slate-700">
-            2. Desarrollo y Hallazgos
+          <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-700">
+            2. Desarrollo y hallazgos
           </h2>
-          <div className="text-sm text-slate-800 leading-relaxed whitespace-pre-line">
+          <div className="text-sm text-zinc-800 leading-relaxed whitespace-pre-line">
             {report.bodyContent}
           </div>
         </section>
@@ -214,25 +235,25 @@ export default function ReportDetailPage() {
         {/* Recommendations */}
         {report.recommendations && (
           <section className="space-y-2">
-            <h2 className="text-sm font-bold uppercase tracking-wider text-slate-700">
-              3. Recomendaciones y Próximos Pasos
+            <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-700">
+              3. Recomendaciones y próximos pasos
             </h2>
-            <div className="text-sm text-slate-800 leading-relaxed whitespace-pre-line bg-slate-50 p-4 rounded-xl border border-slate-200">
+            <div className="text-sm text-zinc-800 leading-relaxed whitespace-pre-line bg-zinc-50 p-4 rounded-xl border border-zinc-200">
               {report.recommendations}
             </div>
           </section>
         )}
 
         {/* Signatures */}
-        <footer className="pt-10 grid grid-cols-2 gap-10 text-center text-xs text-slate-600">
+        <footer className="pt-10 grid grid-cols-2 gap-10 text-center text-xs text-zinc-600">
           <div>
-            <div className="border-t border-slate-400 pt-2 font-semibold text-slate-800">
+            <div className="border-t border-zinc-400 pt-2 font-semibold text-zinc-800">
               {report.author?.name || "Responsable de TI"}
             </div>
             <p>Departamento de Tecnología</p>
           </div>
           <div>
-            <div className="border-t border-slate-400 pt-2 font-semibold text-slate-800">
+            <div className="border-t border-zinc-400 pt-2 font-semibold text-zinc-800">
               {report.recipient}
             </div>
             <p>Recibido / Revisado</p>

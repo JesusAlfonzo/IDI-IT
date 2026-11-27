@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { redis, getCachedJson, setCachedJson, DASHBOARD_CACHE_KEY } from "@/lib/redis";
 import { requireAuth } from "@/lib/auth";
+import { evaluateTicketSla } from "@/lib/sla";
+import { collectRenewals } from "@/lib/renewals";
+import { totalQuantity } from "@/lib/stock";
+import { buildAnnualCostSummary } from "@/lib/finance";
 
 export async function GET() {
   const { error } = await requireAuth();
@@ -15,22 +19,54 @@ export async function GET() {
   const now = new Date();
   const in15Days = new Date(now.getTime() + 15 * 24 * 60 * 60 * 1000);
   const in30Days = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
 
   const [
     totalAssets,
     byCategoryRaw,
     byStatusRaw,
-    openTicketsCount,
+    openTicketsList,
+    closedThisMonth,
     criticalTickets,
     upcomingMaintenances,
+    todayMaintenancesCount,
     expiringWarranties,
     recentTickets,
     totalReports,
+    downAssets,
+    monitoredCount,
+    renewals30d,
+    stockItemsAll,
+    annualCostSummary,
+    agentActiveCount,
+    kbCount,
   ] = await Promise.all([
     prisma.asset.count(),
     prisma.asset.groupBy({ by: ["category"], _count: { id: true } }),
     prisma.asset.groupBy({ by: ["status"], _count: { id: true } }),
-    prisma.ticket.count({ where: { status: { in: ["ABIERTO", "EN_PROGRESO"] } } }),
+    prisma.ticket.findMany({
+      where: { status: { in: ["ABIERTO", "EN_PROGRESO"] } },
+      select: {
+        id: true,
+        ticketCode: true,
+        title: true,
+        status: true,
+        priority: true,
+        createdAt: true,
+        resolvedAt: true,
+        resolutionDueAt: true,
+        slaResolutionBreached: true,
+      },
+    }),
+    prisma.ticket.findMany({
+      where: {
+        status: { in: ["RESUELTO", "CERRADO"] },
+        resolvedAt: { gte: startOfMonth },
+        resolutionDueAt: { not: null },
+      },
+      select: { resolvedAt: true, resolutionDueAt: true, slaResolutionBreached: true },
+    }),
     prisma.ticket.findMany({
       where: {
         status: { in: ["ABIERTO", "EN_PROGRESO"] },
@@ -51,6 +87,12 @@ export async function GET() {
       },
       orderBy: { scheduledDate: "asc" },
       take: 10,
+    }),
+    prisma.maintenance.count({
+      where: {
+        status: { in: ["PROGRAMADO", "EN_PROCESO"] },
+        scheduledDate: { lte: endOfToday },
+      },
     }),
     prisma.asset.findMany({
       where: {
@@ -76,7 +118,51 @@ export async function GET() {
       take: 5,
     }),
     prisma.report.count(),
+    prisma.asset.findMany({
+      where: { monitorEnabled: true, hostState: "DOWN" },
+      select: {
+        id: true,
+        assetCode: true,
+        name: true,
+        monitorHost: true,
+        isCritical: true,
+        stateChangedAt: true,
+      },
+    }),
+    prisma.asset.count({ where: { monitorEnabled: true } }),
+    collectRenewals(now, in30Days, now),
+    prisma.stockItem.findMany({
+      where: { active: true },
+      include: { levels: true },
+    }),
+    buildAnnualCostSummary(now.getFullYear()),
+    prisma.asset.count({ where: { agentLastSeenAt: { not: null } } }),
+    prisma.kbArticle.count(),
   ]);
+
+  const lowStockCount = stockItemsAll.filter(
+    (it) => totalQuantity(it.levels) <= it.minStock
+  ).length;
+
+  let slaOverdue = 0;
+  let slaAtRisk = 0;
+  for (const t of openTicketsList) {
+    const ev = evaluateTicketSla(t, now);
+    if (ev.state === "VENCIDO") slaOverdue++;
+    else if (ev.state === "EN_RIESGO") slaAtRisk++;
+  }
+
+  const slaMetMonth = closedThisMonth.filter(
+    (t) =>
+      !t.slaResolutionBreached &&
+      t.resolvedAt &&
+      t.resolutionDueAt &&
+      t.resolvedAt <= t.resolutionDueAt
+  ).length;
+  const slaComplianceMonth =
+    closedThisMonth.length > 0
+      ? Math.round((slaMetMonth / closedThisMonth.length) * 100)
+      : 100;
 
   const statusMap: Record<string, number> = {};
   for (const row of byStatusRaw) statusMap[row.status] = row._count.id;
@@ -96,10 +182,23 @@ export async function GET() {
       maintenanceAssets: statusMap["EN_MANTENIMIENTO"] || 0,
       damagedAssets: statusMap["DANADO"] || 0,
       storageAssets: statusMap["EN_ALMACEN"] || 0,
-      openTickets: openTicketsCount,
+      openTickets: openTicketsList.length,
       upcomingMaintenances: upcomingMaintenances.length,
+      todayMaintenances: todayMaintenancesCount,
       expiringWarranties: expiringWarranties.length,
       totalReports,
+      downAssets: downAssets.length,
+      monitoredAssets: monitoredCount,
+      slaOverdue,
+      slaAtRisk,
+      slaComplianceMonth,
+      renewals30d: renewals30d.length,
+      lowStockCount,
+      annualCombinedUsd: annualCostSummary.byType.total.combinedUsd ?? annualCostSummary.byType.total.USD,
+      annualLocalBs: annualCostSummary.byType.total.local,
+      localCurrency: annualCostSummary.finance.localCurrency,
+      agentActiveCount,
+      kbCount,
     },
     byCategory: byCategoryRaw.map((r) => ({
       category: r.category,
@@ -113,8 +212,12 @@ export async function GET() {
       upcomingMaintenances,
       expiringWarranties,
       criticalTickets,
+      downAssets,
     },
-    recentTickets,
+    recentTickets: recentTickets.map((t) => ({
+      ...t,
+      sla: evaluateTicketSla(t, now),
+    })),
     infrastructure: {
       postgres: "online",
       redis: redisStatus,
@@ -122,6 +225,6 @@ export async function GET() {
     generatedAt: new Date().toISOString(),
   };
 
-  await setCachedJson(DASHBOARD_CACHE_KEY, payload, 60);
+  await setCachedJson(DASHBOARD_CACHE_KEY, payload, 30);
   return NextResponse.json({ ...payload, cached: false });
 }

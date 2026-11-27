@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
 import { invalidateCache, DASHBOARD_CACHE_KEY } from "@/lib/redis";
 
 export async function GET(
@@ -36,7 +37,7 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { error } = await requireAuth(["ADMIN", "TECH"]);
+  const { session, error } = await requireAuth(["ADMIN", "TECH"]);
   if (error) return error;
 
   const { id } = await context.params;
@@ -69,6 +70,17 @@ export async function PATCH(
       },
     }),
   ]);
+
+  await logAudit({
+    session,
+    action: "UPDATE",
+    entity: "Assignment",
+    entityId: assignment.id,
+    entityLabel: `${assignment.actaNumber} (Devolución)`,
+    before: { returnedDate: existing.returnedDate },
+    after: { returnedDate: assignment.returnedDate },
+    req,
+  });
 
   await invalidateCache(DASHBOARD_CACHE_KEY);
   return NextResponse.json({ assignment });

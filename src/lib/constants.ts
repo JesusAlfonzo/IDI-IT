@@ -38,11 +38,11 @@ export const ASSET_CATEGORIES = [
 ] as const;
 
 export const ASSET_STATUSES = [
-  { value: "OPERATIVO", label: "Operativo", color: "bg-emerald-100 text-emerald-800 border-emerald-200" },
-  { value: "EN_MANTENIMIENTO", label: "En Mantenimiento", color: "bg-amber-100 text-amber-800 border-amber-200" },
-  { value: "EN_ALMACEN", label: "En Almacén", color: "bg-sky-100 text-sky-800 border-sky-200" },
-  { value: "DANADO", label: "Dañado", color: "bg-rose-100 text-rose-800 border-rose-200" },
-  { value: "DADO_DE_BAJA", label: "Dado de Baja", color: "bg-slate-200 text-slate-700 border-slate-300" },
+  { value: "OPERATIVO", label: "Operativo", color: "bg-emerald-500/10 text-emerald-700 border-emerald-500/20 dark:bg-emerald-500/15 dark:text-emerald-400 dark:border-emerald-500/30" },
+  { value: "EN_MANTENIMIENTO", label: "En Mantenimiento", color: "bg-amber-500/10 text-amber-700 border-amber-500/20 dark:bg-amber-500/15 dark:text-amber-400 dark:border-amber-500/30" },
+  { value: "EN_ALMACEN", label: "En Almacén", color: "bg-sky-500/10 text-sky-700 border-sky-500/20 dark:bg-sky-500/15 dark:text-sky-400 dark:border-sky-500/30" },
+  { value: "DANADO", label: "Dañado", color: "bg-rose-500/10 text-rose-700 border-rose-500/20 dark:bg-rose-500/15 dark:text-rose-400 dark:border-rose-500/30" },
+  { value: "DADO_DE_BAJA", label: "Dado de Baja", color: "bg-zinc-500/10 text-zinc-700 border-zinc-500/20 dark:bg-zinc-500/15 dark:text-zinc-400 dark:border-zinc-500/30" },
 ] as const;
 
 export const MAINTENANCE_TYPES = [
@@ -54,23 +54,23 @@ export const MAINTENANCE_TYPES = [
 ] as const;
 
 export const MAINTENANCE_STATUSES = [
-  { value: "PROGRAMADO", label: "Programado", color: "bg-sky-100 text-sky-800" },
-  { value: "EN_PROCESO", label: "En Proceso", color: "bg-amber-100 text-amber-800" },
-  { value: "COMPLETADO", label: "Completado", color: "bg-emerald-100 text-emerald-800" },
+  { value: "PROGRAMADO", label: "Programado", color: "bg-sky-500/10 text-sky-700 border-sky-500/20 dark:bg-sky-500/15 dark:text-sky-400 dark:border-sky-500/30" },
+  { value: "EN_PROCESO", label: "En Proceso", color: "bg-amber-500/10 text-amber-700 border-amber-500/20 dark:bg-amber-500/15 dark:text-amber-400 dark:border-amber-500/30" },
+  { value: "COMPLETADO", label: "Completado", color: "bg-emerald-500/10 text-emerald-700 border-emerald-500/20 dark:bg-emerald-500/15 dark:text-emerald-400 dark:border-emerald-500/30" },
 ] as const;
 
 export const TICKET_PRIORITIES = [
-  { value: "BAJA", label: "Baja", color: "bg-slate-100 text-slate-700" },
-  { value: "MEDIA", label: "Media", color: "bg-sky-100 text-sky-800" },
-  { value: "ALTA", label: "Alta", color: "bg-amber-100 text-amber-800" },
-  { value: "CRITICA", label: "Crítica", color: "bg-rose-100 text-rose-800" },
+  { value: "BAJA", label: "Baja", color: "bg-zinc-500/10 text-zinc-700 border-zinc-500/20 dark:bg-zinc-500/15 dark:text-zinc-400 dark:border-zinc-500/30" },
+  { value: "MEDIA", label: "Media", color: "bg-sky-500/10 text-sky-700 border-sky-500/20 dark:bg-sky-500/15 dark:text-sky-400 dark:border-sky-500/30" },
+  { value: "ALTA", label: "Alta", color: "bg-amber-500/10 text-amber-700 border-amber-500/20 dark:bg-amber-500/15 dark:text-amber-400 dark:border-amber-500/30" },
+  { value: "CRITICA", label: "Crítica", color: "bg-rose-500/10 text-rose-700 border-rose-500/20 dark:bg-rose-500/15 dark:text-rose-400 dark:border-rose-500/30" },
 ] as const;
 
 export const TICKET_STATUSES = [
-  { value: "ABIERTO", label: "Abierto", color: "bg-rose-100 text-rose-800" },
-  { value: "EN_PROGRESO", label: "En Progreso", color: "bg-amber-100 text-amber-800" },
-  { value: "RESUELTO", label: "Resuelto", color: "bg-emerald-100 text-emerald-800" },
-  { value: "CERRADO", label: "Cerrado", color: "bg-slate-200 text-slate-700" },
+  { value: "ABIERTO", label: "Abierto", color: "bg-rose-500/10 text-rose-700 border-rose-500/20 dark:bg-rose-500/15 dark:text-rose-400 dark:border-rose-500/30" },
+  { value: "EN_PROGRESO", label: "En Progreso", color: "bg-amber-500/10 text-amber-700 border-amber-500/20 dark:bg-amber-500/15 dark:text-amber-400 dark:border-amber-500/30" },
+  { value: "RESUELTO", label: "Resuelto", color: "bg-emerald-500/10 text-emerald-700 border-emerald-500/20 dark:bg-emerald-500/15 dark:text-emerald-400 dark:border-emerald-500/30" },
+  { value: "CERRADO", label: "Cerrado", color: "bg-zinc-500/10 text-zinc-700 border-zinc-500/20 dark:bg-zinc-500/15 dark:text-zinc-400 dark:border-zinc-500/30" },
 ] as const;
 
 export const REPORT_TYPES = [
@@ -170,3 +170,67 @@ export function formatInputDate(value?: string | Date | null): string {
   if (Number.isNaN(d.getTime())) return "";
   return d.toISOString().slice(0, 10);
 }
+
+export const CURRENCIES = [
+  { value: "USD", label: "USD ($)" },
+  { value: "Bs", label: "Bolívares (Bs)" },
+] as const;
+
+export const LICENSE_TYPES = [
+  { value: "SUSCRIPCION", label: "Suscripción (Renovable)" },
+  { value: "PERPETUA", label: "Perpetua (Pago único)" },
+  { value: "VOLUMEN", label: "Licencia por Volumen" },
+  { value: "OEM", label: "OEM (Ligada al equipo)" },
+  { value: "GRATUITA", label: "Gratuita / Open Source" },
+] as const;
+
+export const BILLING_CYCLES = [
+  { value: "MENSUAL", label: "Mensual" },
+  { value: "TRIMESTRAL", label: "Trimestral" },
+  { value: "ANUAL", label: "Anual" },
+  { value: "UNICO", label: "Pago Único" },
+] as const;
+
+export const CONTRACT_TYPES = [
+  { value: "INTERNET", label: "Internet / Enlace de Datos" },
+  { value: "TELEFONIA", label: "Telefonía / Móvil" },
+  { value: "MANTENIMIENTO", label: "Mantenimiento Externo" },
+  { value: "SOPORTE", label: "Soporte Técnico / Póliza" },
+  { value: "RENTA_EQUIPOS", label: "Alquiler de Impresoras / Equipos" },
+  { value: "HOSTING_CLOUD", label: "Hosting / Dominio / Cloud" },
+  { value: "SEGURIDAD", label: "Seguridad / CCTV / Antivirus" },
+  { value: "OTRO", label: "Otro Contrato" },
+] as const;
+
+export const STOCK_CATEGORIES = [
+  { value: "TONER_TINTA", label: "Tóner y Tinta" },
+  { value: "CABLE", label: "Cables y Adaptadores" },
+  { value: "ALMACENAMIENTO", label: "Discos SSD / HDD / USB" },
+  { value: "MEMORIA", label: "Memoria RAM" },
+  { value: "PERIFERICO", label: "Teclados, Ratones y Periféricos" },
+  { value: "REPUESTO", label: "Repuestos (Fuentes, Ventiladores, Baterías)" },
+  { value: "RED", label: "Conectores RJ45, Patch Cords y Red" },
+  { value: "ENERGIA", label: "Baterías UPS y Reguladores" },
+  { value: "OTRO", label: "Otros Consumibles" },
+] as const;
+
+export const VAULT_KINDS = [
+  { value: "LOGIN", label: "Usuario y Contraseña" },
+  { value: "WIFI", label: "Red Wi-Fi (con QR)" },
+  { value: "SERVIDOR", label: "Servidor / SSH / RDP" },
+  { value: "CUENTA_CLOUD", label: "Cuenta Cloud / Correo" },
+  { value: "API_KEY", label: "Token / API Key" },
+  { value: "NOTA_SEGURA", label: "Nota Segura / PIN" },
+] as const;
+
+export const KB_CATEGORIES = [
+  "Impresoras y Escáneres",
+  "Red e Internet",
+  "Windows y Escritorio",
+  "Correo y Cuentas",
+  "Telefonía IP",
+  "Servidores y Respaldos",
+  "Seguridad y Antivirus",
+  "ERP / Sistemas Internos",
+  "Otro",
+] as const;

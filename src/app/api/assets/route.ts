@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
 import { invalidateCache, DASHBOARD_CACHE_KEY } from "@/lib/redis";
 import { ASSET_CATEGORIES } from "@/lib/constants";
 import type { AssetCategory, AssetStatus, Prisma } from "@prisma/client";
@@ -31,8 +32,15 @@ const assetSchema = z.object({
   purchaseDate: z.string().optional().nullable(),
   warrantyExpiry: z.string().optional().nullable(),
   supplier: z.string().trim().optional().nullable(),
+  supplierId: z.coerce.number().int().positive().optional().nullable(),
   purchaseCost: z.coerce.number().nonnegative().optional().nullable(),
+  currency: z.enum(["USD", "Bs"]).optional().default("USD"),
   notes: z.string().trim().optional().nullable(),
+  monitorEnabled: z.boolean().optional().default(false),
+  monitorHost: z.string().trim().optional().nullable(),
+  monitorMethod: z.enum(["PING", "TCP", "HTTP"]).optional().default("PING"),
+  monitorPort: z.coerce.number().int().positive().max(65535).optional().nullable(),
+  isCritical: z.boolean().optional().default(false),
 });
 
 async function generateNextAssetCode(category: AssetCategory): Promise<string> {
@@ -86,7 +94,8 @@ export async function GET(req: NextRequest) {
     include: {
       department: { select: { id: true, name: true } },
       assignedEmployee: { select: { id: true, fullName: true, position: true } },
-      _count: { select: { software: true, maintenances: true, tickets: true } },
+      supplierRef: { select: { id: true, name: true } },
+      _count: { select: { software: true, maintenances: true, tickets: true, licenseSeats: true } },
     },
     orderBy: { createdAt: "desc" },
   });
@@ -95,7 +104,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const { error } = await requireAuth(["ADMIN", "TECH"]);
+  const { session, error } = await requireAuth(["ADMIN", "TECH"]);
   if (error) return error;
 
   try {
@@ -139,13 +148,37 @@ export async function POST(req: NextRequest) {
         purchaseDate: d.purchaseDate ? new Date(d.purchaseDate) : null,
         warrantyExpiry: d.warrantyExpiry ? new Date(d.warrantyExpiry) : null,
         supplier: d.supplier || null,
+        supplierId: d.supplierId || null,
         purchaseCost: d.purchaseCost ?? null,
+        currency: d.currency,
         notes: d.notes || null,
+        monitorEnabled: d.monitorEnabled,
+        monitorHost: d.monitorHost || (d.specs?.ipAddress as string) || null,
+        monitorMethod: d.monitorMethod,
+        monitorPort: d.monitorPort ?? null,
+        isCritical: d.isCritical,
       },
       include: {
         department: { select: { id: true, name: true } },
         assignedEmployee: { select: { id: true, fullName: true } },
       },
+    });
+
+    await logAudit({
+      session,
+      action: "CREATE",
+      entity: "Asset",
+      entityId: asset.id,
+      entityLabel: `${asset.assetCode} ${asset.name}`,
+      after: {
+        assetCode: asset.assetCode,
+        name: asset.name,
+        category: asset.category,
+        status: asset.status,
+        isCritical: asset.isCritical,
+        monitorEnabled: asset.monitorEnabled,
+      },
+      req,
     });
 
     await invalidateCache(DASHBOARD_CACHE_KEY);

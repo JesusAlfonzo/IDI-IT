@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
 
 const softwareSchema = z.object({
   name: z.string().trim().min(1, "Nombre del software requerido"),
@@ -16,7 +17,7 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { error } = await requireAuth(["ADMIN", "TECH"]);
+  const { session, error } = await requireAuth(["ADMIN", "TECH"]);
   if (error) return error;
 
   const { id } = await context.params;
@@ -48,6 +49,16 @@ export async function POST(
       },
     });
 
+    await logAudit({
+      session,
+      action: "CREATE",
+      entity: "AssetSoftware",
+      entityId: software.id,
+      entityLabel: `${software.name} (Equipo #${assetId})`,
+      after: { name: software.name, version: software.version, licenseKey: software.licenseKey },
+      req,
+    });
+
     return NextResponse.json({ software }, { status: 201 });
   } catch {
     return NextResponse.json(
@@ -58,7 +69,7 @@ export async function POST(
 }
 
 export async function DELETE(req: NextRequest) {
-  const { error } = await requireAuth(["ADMIN", "TECH"]);
+  const { session, error } = await requireAuth(["ADMIN", "TECH"]);
   if (error) return error;
 
   const { searchParams } = new URL(req.url);
@@ -67,6 +78,17 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "softwareId inválido" }, { status: 400 });
   }
 
+  const existing = await prisma.assetSoftware.findUnique({ where: { id: softwareId } });
   await prisma.assetSoftware.delete({ where: { id: softwareId } });
+  if (existing) {
+    await logAudit({
+      session,
+      action: "DELETE",
+      entity: "AssetSoftware",
+      entityId: softwareId,
+      entityLabel: `${existing.name} (Equipo #${existing.assetId})`,
+      req,
+    });
+  }
   return NextResponse.json({ ok: true });
 }

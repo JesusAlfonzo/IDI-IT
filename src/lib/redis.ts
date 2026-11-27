@@ -11,7 +11,7 @@ export const redis =
   new Redis(redisUrl, {
     maxRetriesPerRequest: 2,
     enableReadyCheck: true,
-    lazyConnect: false,
+    lazyConnect: true,
     retryStrategy(times) {
       if (times > 5) return null;
       return Math.min(times * 200, 1500);

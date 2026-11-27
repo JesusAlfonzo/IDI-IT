@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
 import { invalidateCache, DASHBOARD_CACHE_KEY } from "@/lib/redis";
 
 const assignmentSchema = z.object({
@@ -96,6 +97,16 @@ export async function POST(req: NextRequest) {
         },
       }),
     ]);
+
+    await logAudit({
+      session,
+      action: "CREATE",
+      entity: "Assignment",
+      entityId: assignment.id,
+      entityLabel: `${assignment.actaNumber} — ${assignment.asset.assetCode} → ${assignment.employee.fullName}`,
+      after: { actaNumber: assignment.actaNumber, assetId, employeeId },
+      req,
+    });
 
     await invalidateCache(DASHBOARD_CACHE_KEY);
     return NextResponse.json({ assignment }, { status: 201 });

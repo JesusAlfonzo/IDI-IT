@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { createSession, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
 import {
   checkLoginRateLimit,
   recordFailedLogin,
@@ -44,6 +45,14 @@ export async function POST(req: NextRequest) {
     const user = await prisma.user.findUnique({ where: { email } });
     if (!user || !user.active) {
       await recordFailedLogin(rateKey);
+      await logAudit({
+        userName: email,
+        action: "LOGIN_FAILED",
+        entity: "User",
+        entityLabel: email,
+        changes: { motivo: !user ? "Usuario no encontrado" : "Usuario inactivo" },
+        req,
+      });
       return NextResponse.json(
         { error: "Credenciales incorrectas o usuario inactivo." },
         { status: 401 }
@@ -53,6 +62,16 @@ export async function POST(req: NextRequest) {
     const valid = await bcrypt.compare(parsed.data.password, user.passwordHash);
     if (!valid) {
       await recordFailedLogin(rateKey);
+      await logAudit({
+        userId: user.id,
+        userName: user.name,
+        action: "LOGIN_FAILED",
+        entity: "User",
+        entityId: user.id,
+        entityLabel: user.email,
+        changes: { motivo: "Contraseña incorrecta" },
+        req,
+      });
       return NextResponse.json(
         { error: "Credenciales incorrectas." },
         { status: 401 }
@@ -60,6 +79,19 @@ export async function POST(req: NextRequest) {
     }
 
     await clearFailedLogin(rateKey);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { lastLoginAt: new Date() },
+    });
+    await logAudit({
+      userId: user.id,
+      userName: user.name,
+      action: "LOGIN",
+      entity: "User",
+      entityId: user.id,
+      entityLabel: user.email,
+      req,
+    });
     const token = await createSession({
       id: user.id,
       email: user.email,

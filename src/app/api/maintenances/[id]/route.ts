@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
 import { invalidateCache, DASHBOARD_CACHE_KEY } from "@/lib/redis";
 
 const updateSchema = z.object({
@@ -17,7 +18,7 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { error } = await requireAuth(["ADMIN", "TECH"]);
+  const { session, error } = await requireAuth(["ADMIN", "TECH"]);
   if (error) return error;
 
   const { id } = await context.params;
@@ -27,6 +28,10 @@ export async function PATCH(
   }
 
   try {
+    const before = await prisma.maintenance.findUnique({ where: { id: maintId } });
+    if (!before) {
+      return NextResponse.json({ error: "Mantenimiento no encontrado" }, { status: 404 });
+    }
     const body = await req.json();
     const parsed = updateSchema.safeParse(body);
     if (!parsed.success) {
@@ -69,6 +74,17 @@ export async function PATCH(
       });
     }
 
+    await logAudit({
+      session,
+      action: d.status !== undefined && d.status !== before.status ? "STATUS_CHANGE" : "UPDATE",
+      entity: "Maintenance",
+      entityId: maintenance.id,
+      entityLabel: `${maintenance.type} (Equipo #${maintenance.assetId})`,
+      before: { status: before.status, description: before.description, cost: before.cost },
+      after: { status: maintenance.status, description: maintenance.description, cost: maintenance.cost },
+      req,
+    });
+
     await invalidateCache(DASHBOARD_CACHE_KEY);
     return NextResponse.json({ maintenance });
   } catch {
@@ -80,10 +96,10 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { error } = await requireAuth(["ADMIN"]);
+  const { session, error } = await requireAuth(["ADMIN"]);
   if (error) return error;
 
   const { id } = await context.params;
@@ -92,7 +108,18 @@ export async function DELETE(
     return NextResponse.json({ error: "ID inválido" }, { status: 400 });
   }
 
+  const existing = await prisma.maintenance.findUnique({ where: { id: maintId } });
   await prisma.maintenance.delete({ where: { id: maintId } });
+  if (existing) {
+    await logAudit({
+      session,
+      action: "DELETE",
+      entity: "Maintenance",
+      entityId: maintId,
+      entityLabel: `${existing.type} (Equipo #${existing.assetId})`,
+      req,
+    });
+  }
   await invalidateCache(DASHBOARD_CACHE_KEY);
   return NextResponse.json({ ok: true });
 }

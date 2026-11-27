@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
 
 const createUserSchema = z.object({
   name: z.string().min(2, "Nombre requerido"),
@@ -31,7 +32,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const { error } = await requireAuth(["ADMIN"]);
+  const { session, error } = await requireAuth(["ADMIN"]);
   if (error) return error;
 
   try {
@@ -70,6 +71,16 @@ export async function POST(req: NextRequest) {
         active: true,
         createdAt: true,
       },
+    });
+
+    await logAudit({
+      session,
+      action: "CREATE",
+      entity: "User",
+      entityId: user.id,
+      entityLabel: `${user.name} (${user.email})`,
+      after: { name: user.name, email: user.email, role: user.role },
+      req,
     });
 
     return NextResponse.json({ user }, { status: 201 });

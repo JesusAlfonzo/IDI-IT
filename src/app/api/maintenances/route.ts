@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
+import { registerMovement } from "@/lib/stock";
 import { invalidateCache, DASHBOARD_CACHE_KEY } from "@/lib/redis";
 import type { MaintenanceStatus, MaintenanceType, Prisma } from "@prisma/client";
 
@@ -16,6 +18,16 @@ const maintenanceSchema = z.object({
   description: z.string().trim().min(3, "Describe el mantenimiento"),
   partsReplaced: z.string().trim().optional().nullable(),
   cost: z.coerce.number().nonnegative().optional().nullable(),
+  currency: z.enum(["USD", "Bs"]).optional().default("USD"),
+  stockUsed: z
+    .array(
+      z.object({
+        itemId: z.coerce.number().int().positive(),
+        locationId: z.coerce.number().int().positive(),
+        quantity: z.coerce.number().int().positive(),
+      })
+    )
+    .optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -80,12 +92,30 @@ export async function POST(req: NextRequest) {
         description: d.description,
         partsReplaced: d.partsReplaced || null,
         cost: d.cost ?? null,
+        currency: d.currency,
       },
       include: {
         asset: { select: { id: true, assetCode: true, name: true } },
         technician: { select: { id: true, name: true } },
       },
     });
+
+    if (d.stockUsed && d.stockUsed.length > 0) {
+      for (const su of d.stockUsed) {
+        await registerMovement(
+          {
+            itemId: su.itemId,
+            locationId: su.locationId,
+            quantity: su.quantity,
+            type: "SALIDA",
+            maintenanceId: maintenance.id,
+            assetId: d.assetId,
+            notes: `Usado en mantenimiento #${maintenance.id} (${maintenance.asset.assetCode})`,
+          },
+          session
+        );
+      }
+    }
 
     if (d.status === "EN_PROCESO") {
       await prisma.asset.update({
@@ -98,6 +128,16 @@ export async function POST(req: NextRequest) {
         data: { status: "OPERATIVO" },
       });
     }
+
+    await logAudit({
+      session,
+      action: "CREATE",
+      entity: "Maintenance",
+      entityId: maintenance.id,
+      entityLabel: `${maintenance.type} — ${maintenance.asset.assetCode}`,
+      after: { type: maintenance.type, status: maintenance.status, assetId: maintenance.assetId },
+      req,
+    });
 
     await invalidateCache(DASHBOARD_CACHE_KEY);
     return NextResponse.json({ maintenance }, { status: 201 });

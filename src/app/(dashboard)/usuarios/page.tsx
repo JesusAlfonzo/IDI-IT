@@ -1,8 +1,25 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
-import { ShieldCheck, UserPlus, Database, Zap } from "lucide-react";
+import { toast } from "sonner";
+import { UserPlus, Database, Zap } from "lucide-react";
 import { ROLE_LABELS, formatDateES } from "@/lib/constants";
+import { PageHeader } from "@/components/shared/page-header";
+import { StatusBadge } from "@/components/shared/status-badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Badge } from "@/components/ui/badge";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 
 interface UserRow {
   id: number;
@@ -15,7 +32,10 @@ interface UserRow {
 
 export default function UsuariosPage() {
   const [users, setUsers] = useState<UserRow[]>([]);
-  const [health, setHealth] = useState<{ postgres: string; redis: string } | null>(null);
+  const [health, setHealth] = useState<{
+    postgres: string;
+    redis: string;
+  } | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -52,6 +72,7 @@ export default function UsuariosPage() {
       setError(d.error || "No se pudo crear el usuario.");
       return;
     }
+    toast.success("Usuario creado correctamente");
     setName("");
     setEmail("");
     setPassword("");
@@ -66,158 +87,149 @@ export default function UsuariosPage() {
     });
     if (!res.ok) {
       const d = await res.json();
-      alert(d.error || "Error");
+      toast.error(d.error || "No se pudo cambiar el estado del usuario");
       return;
     }
+    toast.success(u.active ? "Usuario desactivado" : "Usuario reactivado");
     loadData();
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
-            <ShieldCheck className="w-6 h-6 text-blue-600" />
-            Usuarios y Estado del Sistema
-          </h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Administra permisos de acceso (Administrador, Técnico y Jefatura) y verifica PostgreSQL y Redis.
-          </p>
-        </div>
-
-        {health && (
-          <div className="flex gap-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
-              <Database className="w-4 h-4" />
-              PostgreSQL: {health.postgres}
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
-              <Zap className="w-4 h-4" />
-              Redis: {health.redis}
-            </span>
-          </div>
-        )}
-      </div>
+      <PageHeader
+        title="Usuarios y Estado del Sistema"
+        description="Administra permisos de acceso (Administrador, Técnico y Jefatura) y verifica PostgreSQL y Redis."
+        actions={
+          health && (
+            <>
+              <StatusBadge
+                tone={health.postgres === "online" ? "success" : "danger"}
+              >
+                <Database className="size-3" /> PG: {health.postgres}
+              </StatusBadge>
+              <StatusBadge
+                tone={health.redis === "online" ? "info" : "neutral"}
+              >
+                <Zap className="size-3" /> Redis: {health.redis}
+              </StatusBadge>
+            </>
+          )
+        }
+      />
 
       {/* Create User */}
-      <form
-        onSubmit={handleCreateUser}
-        className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4"
-      >
-        <h2 className="font-semibold text-slate-900 flex items-center gap-2 text-sm">
-          <UserPlus className="w-4 h-4 text-blue-600" />
-          Crear Nueva Cuenta de Usuario
-        </h2>
-        {error && (
-          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm">
-            {error}
-          </div>
-        )}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Nombre *</label>
-            <input
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Ej: Luis Ramírez"
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Correo *</label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="luis@empresa.local"
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Contraseña *</label>
-            <input
-              type="password"
-              required
-              minLength={6}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Mínimo 6 caracteres"
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Rol</label>
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value as "ADMIN" | "TECH" | "VIEWER")}
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
-            >
-              <option value="ADMIN">Administrador IT</option>
-              <option value="TECH">Técnico IT</option>
-              <option value="VIEWER">Jefatura (Solo Lectura)</option>
-            </select>
-          </div>
-          <button
-            type="submit"
-            className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer"
-          >
-            Crear Usuario
-          </button>
-        </div>
-      </form>
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <UserPlus className="size-4 text-muted-foreground" />
+            Crear nueva cuenta de usuario
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleCreateUser} className="space-y-3">
+            {error && (
+              <div className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-400">
+                {error}
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+              <div className="space-y-1.5">
+                <Label>Nombre *</Label>
+                <Input
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Ej: Luis Ramírez"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Correo *</Label>
+                <Input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="luis@empresa.local"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Contraseña *</Label>
+                <Input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Mínimo 6 caracteres"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Rol</Label>
+                <NativeSelect
+                  value={role}
+                  onChange={(e) =>
+                    setRole(e.target.value as "ADMIN" | "TECH" | "VIEWER")
+                  }
+                >
+                  <option value="ADMIN">Administrador IT</option>
+                  <option value="TECH">Técnico IT</option>
+                  <option value="VIEWER">Jefatura (Solo Lectura)</option>
+                </NativeSelect>
+              </div>
+              <Button type="submit">Crear usuario</Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
 
       {/* Users Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <table className="w-full text-sm text-left">
-          <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-600">
-            <tr>
-              <th className="px-4 py-3">Usuario</th>
-              <th className="px-4 py-3">Rol</th>
-              <th className="px-4 py-3">Estado</th>
-              <th className="px-4 py-3">Creado</th>
-              <th className="px-4 py-3 text-right">Acción</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
+      <Card className="overflow-hidden">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Usuario</TableHead>
+              <TableHead>Rol</TableHead>
+              <TableHead>Estado</TableHead>
+              <TableHead>Creado</TableHead>
+              <TableHead className="text-right">Acción</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {users.map((u) => (
-              <tr key={u.id}>
-                <td className="px-4 py-3">
-                  <p className="font-medium text-slate-900">{u.name}</p>
-                  <p className="text-xs text-slate-500">{u.email}</p>
-                </td>
-                <td className="px-4 py-3">
-                  <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-800 font-medium">
+              <TableRow key={u.id}>
+                <TableCell>
+                  <p className="font-medium text-xs text-foreground">
+                    {u.name}
+                  </p>
+                  <p className="text-xs text-muted-foreground">{u.email}</p>
+                </TableCell>
+                <TableCell>
+                  <Badge variant="secondary">
                     {ROLE_LABELS[u.role] || u.role}
-                  </span>
-                </td>
-                <td className="px-4 py-3">
-                  <span
-                    className={`text-xs px-2.5 py-0.5 rounded-full font-medium ${
-                      u.active
-                        ? "bg-emerald-100 text-emerald-800"
-                        : "bg-slate-200 text-slate-600"
-                    }`}
-                  >
+                  </Badge>
+                </TableCell>
+                <TableCell>
+                  <StatusBadge tone={u.active ? "success" : "neutral"}>
                     {u.active ? "Activo" : "Desactivado"}
-                  </span>
-                </td>
-                <td className="px-4 py-3 text-xs text-slate-500">{formatDateES(u.createdAt)}</td>
-                <td className="px-4 py-3 text-right">
-                  <button
+                  </StatusBadge>
+                </TableCell>
+                <TableCell className="text-xs text-muted-foreground">
+                  {formatDateES(u.createdAt)}
+                </TableCell>
+                <TableCell className="text-right">
+                  <Button
+                    variant="ghost"
+                    size="xs"
                     onClick={() => toggleActive(u)}
-                    className="text-xs font-medium text-blue-600 hover:underline cursor-pointer"
                   >
                     {u.active ? "Desactivar" : "Reactivar"}
-                  </button>
-                </td>
-              </tr>
+                  </Button>
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </TableBody>
+        </Table>
+      </Card>
     </div>
   );
 }

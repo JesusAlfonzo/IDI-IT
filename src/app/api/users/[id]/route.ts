@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
 
 const updateUserSchema = z.object({
   name: z.string().min(2).optional(),
@@ -49,6 +50,11 @@ export async function PATCH(
       data.passwordHash = await bcrypt.hash(parsed.data.password, 10);
     }
 
+    const before = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { name: true, role: true, active: true, email: true },
+    });
+
     const user = await prisma.user.update({
       where: { id: userId },
       data,
@@ -60,6 +66,22 @@ export async function PATCH(
         active: true,
         createdAt: true,
       },
+    });
+
+    await logAudit({
+      session,
+      action: "UPDATE",
+      entity: "User",
+      entityId: user.id,
+      entityLabel: `${user.name} (${user.email})`,
+      before: before ? { ...before } : null,
+      after: {
+        name: user.name,
+        role: user.role,
+        active: user.active,
+        ...(parsed.data.password ? { password: "••••" } : {}),
+      },
+      req,
     });
 
     return NextResponse.json({ user });

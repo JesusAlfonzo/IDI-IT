@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
 import { invalidateCache, DASHBOARD_CACHE_KEY } from "@/lib/redis";
+import { collectRenewals } from "@/lib/renewals";
+import { totalQuantity } from "@/lib/stock";
+import { buildAnnualCostSummary } from "@/lib/finance";
 
 const reportSchema = z.object({
   title: z.string().trim().min(3, "Título del informe requerido"),
@@ -63,6 +67,7 @@ export async function POST(req: NextRequest) {
 
     let metricsSnapshot: Record<string, number> = {};
     if (d.includeMetrics) {
+      const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
       const [
         totalAssets,
         operationalAssets,
@@ -72,6 +77,8 @@ export async function POST(req: NextRequest) {
         resolvedTickets,
         completedMaintenances,
         pendingMaintenances,
+        closedWithSla,
+        criticalChecks,
       ] = await Promise.all([
         prisma.asset.count(),
         prisma.asset.count({ where: { status: "OPERATIVO" } }),
@@ -83,7 +90,69 @@ export async function POST(req: NextRequest) {
         prisma.maintenance.count({
           where: { status: { in: ["PROGRAMADO", "EN_PROCESO"] } },
         }),
+        prisma.ticket.findMany({
+          where: {
+            status: { in: ["RESUELTO", "CERRADO"] },
+            resolvedAt: { gte: thirtyDaysAgo },
+          },
+          select: {
+            createdAt: true,
+            resolvedAt: true,
+            resolutionDueAt: true,
+            slaResolutionBreached: true,
+          },
+        }),
+        prisma.monitorCheck.findMany({
+          where: {
+            checkedAt: { gte: thirtyDaysAgo },
+            asset: { isCritical: true },
+          },
+          select: { up: true },
+        }),
       ]);
+
+      const slaEligible = closedWithSla.filter((t) => t.resolutionDueAt);
+      const slaMet = slaEligible.filter(
+        (t) =>
+          !t.slaResolutionBreached &&
+          t.resolvedAt &&
+          t.resolutionDueAt &&
+          t.resolvedAt <= t.resolutionDueAt
+      ).length;
+      const slaCompliancePct =
+        slaEligible.length > 0 ? Math.round((slaMet / slaEligible.length) * 100) : 100;
+
+      const avgResolutionMin =
+        closedWithSla.length > 0
+          ? Math.round(
+              closedWithSla.reduce(
+                (acc, t) =>
+                  acc +
+                  (t.resolvedAt
+                    ? (t.resolvedAt.getTime() - t.createdAt.getTime()) / 60_000
+                    : 0),
+                0
+              ) / closedWithSla.length
+            )
+          : 0;
+
+      const criticalUptimePct =
+        criticalChecks.length > 0
+          ? Math.round(
+              (criticalChecks.filter((c) => c.up).length / criticalChecks.length) * 1000
+            ) / 10
+          : 100;
+
+      const nowDate = new Date();
+      const in30d = new Date(nowDate.getTime() + 30 * 24 * 60 * 60 * 1000);
+      const [renewals30, stockAll, costSummary] = await Promise.all([
+        collectRenewals(nowDate, in30d, nowDate),
+        prisma.stockItem.findMany({ where: { active: true }, include: { levels: true } }),
+        buildAnnualCostSummary(nowDate.getFullYear()),
+      ]);
+      const lowStockCount = stockAll.filter(
+        (it) => totalQuantity(it.levels) <= it.minStock
+      ).length;
 
       metricsSnapshot = {
         totalAssets,
@@ -94,6 +163,13 @@ export async function POST(req: NextRequest) {
         resolvedTickets,
         completedMaintenances,
         pendingMaintenances,
+        slaCompliancePct,
+        avgResolutionMin,
+        criticalUptimePct,
+        renewals30d: renewals30.length,
+        lowStockCount,
+        annualCombinedUsd:
+          costSummary.byType.total.combinedUsd ?? costSummary.byType.total.USD,
       };
     }
 
@@ -114,6 +190,15 @@ export async function POST(req: NextRequest) {
       include: {
         author: { select: { id: true, name: true } },
       },
+    });
+
+    await logAudit({
+      session,
+      action: "CREATE",
+      entity: "Report",
+      entityId: report.id,
+      entityLabel: `${report.reportCode} ${report.title}`,
+      req,
     });
 
     await invalidateCache(DASHBOARD_CACHE_KEY);

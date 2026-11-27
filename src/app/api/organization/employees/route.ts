@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
 import { invalidateCache } from "@/lib/redis";
 
 const empSchema = z.object({
@@ -19,6 +20,10 @@ export async function GET() {
   const employees = await prisma.employee.findMany({
     include: {
       department: { select: { id: true, name: true } },
+      licenseSeats: {
+        where: { releasedAt: null },
+        include: { license: { select: { id: true, name: true } } },
+      },
       _count: { select: { assets: true, assignments: true } },
     },
     orderBy: { fullName: "asc" },
@@ -28,7 +33,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const { error } = await requireAuth(["ADMIN", "TECH"]);
+  const { session, error } = await requireAuth(["ADMIN", "TECH"]);
   if (error) return error;
 
   try {
@@ -50,6 +55,16 @@ export async function POST(req: NextRequest) {
         departmentId: parsed.data.departmentId || null,
       },
       include: { department: { select: { id: true, name: true } } },
+    });
+
+    await logAudit({
+      session,
+      action: "CREATE",
+      entity: "Employee",
+      entityId: employee.id,
+      entityLabel: employee.fullName,
+      after: { fullName: employee.fullName, position: employee.position },
+      req,
     });
 
     await invalidateCache("catalog:departments");

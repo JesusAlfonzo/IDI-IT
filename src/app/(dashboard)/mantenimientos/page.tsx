@@ -4,12 +4,31 @@ import React, { useEffect, useState, useCallback, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import * as XLSX from "xlsx";
-import { Plus, Download, CheckCircle2, Wrench, X } from "lucide-react";
+import { toast } from "sonner";
+import { Plus, Download, CheckCircle2, Wrench, Play } from "lucide-react";
 import {
   MAINTENANCE_TYPES,
   MAINTENANCE_STATUSES,
   formatDateES,
 } from "@/lib/constants";
+import { PageHeader } from "@/components/shared/page-header";
+import { EmptyState } from "@/components/shared/empty-state";
+import { PageLoadingSkeleton } from "@/components/shared/loading-skeleton";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 interface MaintenanceRow {
   id: number;
@@ -21,6 +40,7 @@ interface MaintenanceRow {
   description: string;
   partsReplaced: string | null;
   cost: string | null;
+  currency?: string;
   asset: { id: number; assetCode: string; name: string; serialNumber: string | null };
   technician: { id: number; name: string } | null;
 }
@@ -52,6 +72,12 @@ function MantenimientosContent() {
   const [description, setDescription] = useState("");
   const [partsReplaced, setPartsReplaced] = useState("");
   const [cost, setCost] = useState("");
+  const [currency, setCurrency] = useState("USD");
+  const [stockItems, setStockItems] = useState<{ id: number; sku: string; name: string }[]>([]);
+  const [stockLocations, setStockLocations] = useState<{ id: number; name: string }[]>([]);
+  const [stockItemId, setStockItemId] = useState("");
+  const [stockLocId, setStockLocId] = useState("");
+  const [stockQty, setStockQty] = useState("1");
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -74,6 +100,13 @@ function MantenimientosContent() {
     fetch("/api/assets")
       .then((r) => r.json())
       .then((d) => setAssets(d.assets || []));
+    fetch("/api/stock/items")
+      .then((r) => (r.ok ? r.json() : { items: [], locations: [] }))
+      .then((d) => {
+        setStockItems(d.items || []);
+        setStockLocations(d.locations || []);
+        if (d.locations?.[0]) setStockLocId(String(d.locations[0].id));
+      });
   }, []);
 
   async function handleCreate(e: React.FormEvent) {
@@ -91,29 +124,50 @@ function MantenimientosContent() {
         description,
         partsReplaced,
         cost: cost ? Number(cost) : null,
+        currency,
+        ...(stockItemId && stockLocId
+          ? {
+              stockUsed: [
+                {
+                  itemId: Number(stockItemId),
+                  locationId: Number(stockLocId),
+                  quantity: Number(stockQty) || 1,
+                },
+              ],
+            }
+          : {}),
       }),
     });
     setSaving(false);
     if (res.ok) {
+      toast.success("Mantenimiento registrado");
       setShowModal(false);
       setDescription("");
       setPartsReplaced("");
       setCost("");
+      setStockItemId("");
       setNextDueDate("");
       loadData();
     } else {
       const d = await res.json();
-      alert(d.error || "Error al guardar mantenimiento");
+      toast.error(d.error || "Error al guardar mantenimiento");
     }
   }
 
   async function markStatus(id: number, newStatus: string) {
-    await fetch(`/api/maintenances/${id}`, {
+    const res = await fetch(`/api/maintenances/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: newStatus }),
     });
-    loadData();
+    if (res.ok) {
+      toast.success(
+        newStatus === "COMPLETADO"
+          ? "Mantenimiento marcado como completado"
+          : "Mantenimiento en proceso"
+      );
+      loadData();
+    }
   }
 
   function exportExcel() {
@@ -134,287 +188,325 @@ function MantenimientosContent() {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Mantenimientos");
     XLSX.writeFile(wb, `Mantenimientos_TI_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    toast.success("Mantenimientos exportados a Excel");
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Control de Mantenimientos</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Programa mantenimientos preventivos, registra reparaciones y controla repuestos.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={exportExcel}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-medium cursor-pointer"
-          >
-            <Download className="w-4 h-4" />
-            Exportar Excel
-          </button>
-          <button
-            onClick={() => setShowModal(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium shadow-sm cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            Registrar Mantenimiento
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Control de Mantenimientos"
+        description="Programa mantenimientos preventivos, registra reparaciones y descuenta repuestos automáticamente."
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={exportExcel}>
+              <Download className="size-3.5" />
+              Exportar Excel
+            </Button>
+            <Button size="sm" onClick={() => setShowModal(true)}>
+              <Plus className="size-3.5" />
+              Registrar mantenimiento
+            </Button>
+          </>
+        }
+      />
 
       {/* Filters */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap gap-3">
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3.5 py-2 rounded-xl border border-slate-300 text-sm bg-white"
-        >
-          <option value="ALL">Todos los estados</option>
-          {MAINTENANCE_STATUSES.map((s) => (
-            <option key={s.value} value={s.value}>
-              {s.label}
-            </option>
-          ))}
-        </select>
-        <select
-          value={typeFilter}
-          onChange={(e) => setTypeFilter(e.target.value)}
-          className="px-3.5 py-2 rounded-xl border border-slate-300 text-sm bg-white"
-        >
-          <option value="ALL">Todos los tipos</option>
-          {MAINTENANCE_TYPES.map((t) => (
-            <option key={t.value} value={t.value}>
-              {t.label}
-            </option>
-          ))}
-        </select>
-      </div>
+      <Card className="p-3">
+        <div className="flex flex-wrap gap-2.5">
+          <div className="w-full sm:w-52">
+            <NativeSelect
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+            >
+              <option value="ALL">Todos los estados</option>
+              {MAINTENANCE_STATUSES.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+          <div className="w-full sm:w-56">
+            <NativeSelect
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+            >
+              <option value="ALL">Todos los tipos</option>
+              {MAINTENANCE_TYPES.map((t) => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+        </div>
+      </Card>
 
       {/* List */}
-      <div className="space-y-3">
+      <div className="space-y-2.5">
         {loading ? (
-          <div className="p-8 text-center text-slate-400">Cargando mantenimientos...</div>
+          <Card className="p-8 text-center text-xs text-muted-foreground">
+            Cargando mantenimientos...
+          </Card>
         ) : items.length === 0 ? (
-          <div className="bg-white p-10 rounded-2xl border border-slate-200 text-center text-slate-400">
-            No hay mantenimientos registrados con estos filtros.
-          </div>
+          <EmptyState
+            icon={Wrench}
+            title="Sin mantenimientos registrados"
+            description="No hay registros que coincidan con los filtros seleccionados."
+            action={
+              <Button size="sm" onClick={() => setShowModal(true)}>
+                <Plus className="size-3.5" />
+                Nuevo mantenimiento
+              </Button>
+            }
+          />
         ) : (
           items.map((m) => {
             const stMeta = MAINTENANCE_STATUSES.find((s) => s.value === m.status);
             return (
-              <div
+              <Card
                 key={m.id}
-                className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4"
+                className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
               >
-                <div className="space-y-1">
+                <div className="space-y-1.5 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Wrench className="w-4 h-4 text-blue-600" />
                     <Link
                       href={`/equipos/${m.asset.id}`}
-                      className="font-semibold text-slate-900 hover:text-blue-600"
+                      className="font-medium text-sm text-foreground hover:underline"
                     >
-                      {m.asset.assetCode} · {m.asset.name}
+                      <span className="font-mono text-xs text-muted-foreground mr-1.5">
+                        {m.asset.assetCode}
+                      </span>
+                      {m.asset.name}
                     </Link>
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-medium">
-                      {m.type}
-                    </span>
+                    <Badge variant="outline">{m.type}</Badge>
                     <span
-                      className={`text-xs px-2.5 py-0.5 rounded-full font-medium ${
-                        stMeta?.color || "bg-slate-100 text-slate-700"
+                      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${
+                        stMeta?.color || "border-border bg-muted text-muted-foreground"
                       }`}
                     >
                       {stMeta?.label || m.status}
                     </span>
                   </div>
-                  <p className="text-sm text-slate-700">{m.description}</p>
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+                  <p className="text-sm text-foreground/90">{m.description}</p>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                     <span>Programado: {formatDateES(m.scheduledDate)}</span>
-                    {m.completedDate && <span>Completado: {formatDateES(m.completedDate)}</span>}
-                    {m.nextDueDate && <span>Próximo: {formatDateES(m.nextDueDate)}</span>}
+                    {m.completedDate && (
+                      <span>Completado: {formatDateES(m.completedDate)}</span>
+                    )}
+                    {m.nextDueDate && (
+                      <span>Próximo: {formatDateES(m.nextDueDate)}</span>
+                    )}
                     {m.technician && <span>Técnico: {m.technician.name}</span>}
                     {m.partsReplaced && <span>Repuestos: {m.partsReplaced}</span>}
-                    {m.cost && <span>Costo: ${Number(m.cost).toFixed(2)}</span>}
+                    {m.cost && (
+                      <span className="tabular-nums">
+                        Costo: {Number(m.cost).toFixed(2)} {m.currency || "USD"}
+                      </span>
+                    )}
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
                   {m.status === "PROGRAMADO" && (
-                    <button
+                    <Button
+                      variant="outline"
+                      size="xs"
                       onClick={() => markStatus(m.id, "EN_PROCESO")}
-                      className="px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-semibold cursor-pointer"
                     >
+                      <Play className="size-3" />
                       Iniciar
-                    </button>
+                    </Button>
                   )}
                   {m.status !== "COMPLETADO" && (
-                    <button
+                    <Button
+                      size="xs"
                       onClick={() => markStatus(m.id, "COMPLETADO")}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <CheckCircle2 className="size-3.5" />
                       Completar
-                    </button>
+                    </Button>
                   )}
                 </div>
-              </div>
+              </Card>
             );
           })
         )}
       </div>
 
       {/* Modal */}
-      {showModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[90vh] overflow-y-auto">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h2 className="text-lg font-bold text-slate-900">Registrar Mantenimiento</h2>
-              <button
-                onClick={() => setShowModal(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
+      <Dialog open={showModal} onOpenChange={setShowModal}>
+        <DialogContent className="sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Registrar mantenimiento</DialogTitle>
+            <DialogDescription>
+              Documenta intervenciones preventivas o correctivas y repuestos utilizados.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleCreate} className="space-y-4 pt-1">
+            <div className="space-y-1.5">
+              <Label>Equipo *</Label>
+              <NativeSelect
+                required
+                value={assetId}
+                onChange={(e) => setAssetId(e.target.value)}
               >
-                <X className="w-5 h-5" />
-              </button>
+                <option value="">Selecciona un equipo...</option>
+                {assets.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.assetCode} - {a.name}
+                  </option>
+                ))}
+              </NativeSelect>
             </div>
-            <form onSubmit={handleCreate} className="p-6 space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Equipo *</label>
-                <select
-                  required
-                  value={assetId}
-                  onChange={(e) => setAssetId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Tipo</Label>
+                <NativeSelect
+                  value={type}
+                  onChange={(e) => setType(e.target.value)}
                 >
-                  <option value="">Selecciona un equipo...</option>
-                  {assets.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.assetCode} - {a.name}
+                  {MAINTENANCE_TYPES.map((t) => (
+                    <option key={t.value} value={t.value}>
+                      {t.label}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Tipo</label>
-                  <select
-                    value={type}
-                    onChange={(e) => setType(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
-                  >
-                    {MAINTENANCE_TYPES.map((t) => (
-                      <option key={t.value} value={t.value}>
-                        {t.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Estado</label>
-                  <select
-                    value={status}
-                    onChange={(e) => setStatus(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
-                  >
-                    {MAINTENANCE_STATUSES.map((s) => (
-                      <option key={s.value} value={s.value}>
-                        {s.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="space-y-1.5">
+                <Label>Estado</Label>
+                <NativeSelect
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value)}
+                >
+                  {MAINTENANCE_STATUSES.map((s) => (
+                    <option key={s.value} value={s.value}>
+                      {s.label}
+                    </option>
+                  ))}
+                </NativeSelect>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Fecha Programada / Realizada *
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={scheduledDate}
-                    onChange={(e) => setScheduledDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Próximo Mantenimiento (alerta)
-                  </label>
-                  <input
-                    type="date"
-                    value={nextDueDate}
-                    onChange={(e) => setNextDueDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Descripción del trabajo *
-                </label>
-                <textarea
-                  rows={3}
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Fecha programada / realizada *</Label>
+                <Input
+                  type="date"
                   required
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Ej: Limpieza interna, cambio de pasta térmica, actualización de Windows y antivirus..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                  value={scheduledDate}
+                  onChange={(e) => setScheduledDate(e.target.value)}
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Repuestos / Piezas (Opcional)
-                  </label>
-                  <input
-                    type="text"
-                    value={partsReplaced}
-                    onChange={(e) => setPartsReplaced(e.target.value)}
-                    placeholder="Ej: SSD 512GB, Ventilador"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Costo (Opcional)
-                  </label>
-                  <input
+              <div className="space-y-1.5">
+                <Label>Próximo mantenimiento</Label>
+                <Input
+                  type="date"
+                  value={nextDueDate}
+                  onChange={(e) => setNextDueDate(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Descripción del trabajo *</Label>
+              <Textarea
+                rows={3}
+                required
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Ej: Limpieza interna, cambio de pasta térmica, actualización de sistema..."
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Repuestos / piezas</Label>
+                <Input
+                  value={partsReplaced}
+                  onChange={(e) => setPartsReplaced(e.target.value)}
+                  placeholder="Ej: SSD 512GB"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Costo externo (opcional)</Label>
+                <div className="flex gap-1.5">
+                  <Input
                     type="number"
                     step="0.01"
                     value={cost}
                     onChange={(e) => setCost(e.target.value)}
                     placeholder="0.00"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                    className="flex-1"
+                  />
+                  <div className="w-20 shrink-0">
+                    <NativeSelect
+                      value={currency}
+                      onChange={(e) => setCurrency(e.target.value)}
+                    >
+                      <option value="USD">USD</option>
+                      <option value="Bs">Bs</option>
+                    </NativeSelect>
+                  </div>
+                </div>
+              </div>
+            </div>
+            {stockItems.length > 0 && (
+              <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2">
+                <Label>Descontar repuesto del almacén (opcional)</Label>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <NativeSelect
+                    value={stockItemId}
+                    onChange={(e) => setStockItemId(e.target.value)}
+                  >
+                    <option value="">-- Ninguno --</option>
+                    {stockItems.map((it) => (
+                      <option key={it.id} value={it.id}>
+                        {it.sku} — {it.name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                  <NativeSelect
+                    value={stockLocId}
+                    onChange={(e) => setStockLocId(e.target.value)}
+                    disabled={!stockItemId}
+                  >
+                    {stockLocations.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                  <Input
+                    type="number"
+                    min={1}
+                    disabled={!stockItemId}
+                    value={stockQty}
+                    onChange={(e) => setStockQty(e.target.value)}
+                    placeholder="Cant."
                   />
                 </div>
               </div>
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setShowModal(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-300 text-sm font-medium text-slate-700 cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer"
-                >
-                  {saving ? "Guardando..." : "Guardar"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+            )}
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setShowModal(false)}
+              >
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={saving}>
+                {saving ? "Guardando..." : "Guardar"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
 
 export default function MantenimientosPage() {
   return (
-    <Suspense fallback={<div className="p-6 text-slate-500">Cargando mantenimientos...</div>}>
+    <Suspense fallback={<PageLoadingSkeleton cards={0} />}>
       <MantenimientosContent />
     </Suspense>
   );

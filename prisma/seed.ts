@@ -162,6 +162,10 @@ async function main() {
         warrantyExpiry: in180Days,
         supplier: "InfraTech Soluciones",
         purchaseCost: 4800.0,
+        monitorEnabled: true,
+        monitorHost: "192.168.1.10",
+        monitorMethod: "PING",
+        isCritical: true,
         specs: {
           cpu: "2x Intel Xeon Silver 4214",
           ram: "64 GB ECC DDR4",
@@ -185,6 +189,10 @@ async function main() {
         status: "OPERATIVO",
         location: "Rack Principal - U1",
         departmentId: departments[0].id,
+        monitorEnabled: true,
+        monitorHost: "192.168.1.2",
+        monitorMethod: "PING",
+        isCritical: true,
         specs: {
           ipAddress: "192.168.1.2",
           macAddress: "74:AC:B9:11:44:02",
@@ -315,6 +323,57 @@ async function main() {
         },
         authorId: admin.id,
       },
+    });
+  }
+
+  // Políticas SLA por defecto
+  const defaultSla = [
+    { priority: "CRITICA" as const, responseMinutes: 30, resolutionMinutes: 240, businessHoursOnly: false },
+    { priority: "ALTA" as const, responseMinutes: 120, resolutionMinutes: 480, businessHoursOnly: true },
+    { priority: "MEDIA" as const, responseMinutes: 240, resolutionMinutes: 1080, businessHoursOnly: true },
+    { priority: "BAJA" as const, responseMinutes: 540, resolutionMinutes: 2700, businessHoursOnly: true },
+  ];
+  for (const policy of defaultSla) {
+    await prisma.slaPolicy.upsert({
+      where: { priority: policy.priority },
+      update: {},
+      create: policy,
+    });
+  }
+
+  // Configuración inicial por defecto
+  const defaultSettings: { key: string; value: string }[] = [
+    {
+      key: "business.hours",
+      value: JSON.stringify({ days: [1, 2, 3, 4, 5], startHour: 8, endHour: 17, holidays: [] }),
+    },
+    {
+      key: "quiet.hours",
+      value: JSON.stringify({ enabled: true, startHour: 22, endHour: 7 }),
+    },
+    {
+      key: "monitor.config",
+      value: JSON.stringify({ intervalSec: 60, failThreshold: 3, autoTicketCritical: true }),
+    },
+    {
+      key: "notify.events",
+      value: JSON.stringify({
+        TICKET_NEW: true,
+        TICKET_CRITICAL: true,
+        SLA_WARNING: true,
+        SLA_BREACH: true,
+        HOST_DOWN: true,
+        HOST_UP: true,
+        DAILY_DIGEST: true,
+        BACKUP_FAIL: true,
+      }),
+    },
+  ];
+  for (const s of defaultSettings) {
+    await prisma.setting.upsert({
+      where: { key: s.key },
+      update: {},
+      create: { key: s.key, value: s.value, encrypted: false },
     });
   }
 

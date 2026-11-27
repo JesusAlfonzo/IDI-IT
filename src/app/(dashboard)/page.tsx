@@ -14,6 +14,9 @@ import {
   Zap,
   CalendarClock,
   ShieldAlert,
+  Activity,
+  DollarSign,
+  ArrowUpRight,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -27,6 +30,19 @@ import {
   Cell,
 } from "recharts";
 import { getCategoryLabel, getStatusMeta, formatDateES } from "@/lib/constants";
+import { PageHeader } from "@/components/shared/page-header";
+import { StatCard } from "@/components/shared/stat-card";
+import { StatusBadge } from "@/components/shared/status-badge";
+import { PageLoadingSkeleton } from "@/components/shared/loading-skeleton";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 
 interface DashboardData {
   kpis: {
@@ -37,8 +53,19 @@ interface DashboardData {
     storageAssets: number;
     openTickets: number;
     upcomingMaintenances: number;
+    todayMaintenances?: number;
     expiringWarranties: number;
     totalReports: number;
+    downAssets?: number;
+    monitoredAssets?: number;
+    slaOverdue?: number;
+    slaAtRisk?: number;
+    slaComplianceMonth?: number;
+    renewals30d?: number;
+    lowStockCount?: number;
+    annualCombinedUsd?: number;
+    annualLocalBs?: number;
+    localCurrency?: string;
   };
   byCategory: { category: string; count: number }[];
   byStatus: { status: string; count: number }[];
@@ -71,7 +98,7 @@ interface DashboardData {
   cached?: boolean;
 }
 
-const PIE_COLORS = ["#10b981", "#f59e0b", "#0ea5e9", "#f43f5e", "#64748b"];
+const PIE_COLORS = ["#10b981", "#f59e0b", "#0ea5e9", "#f43f5e", "#71717a"];
 
 export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
@@ -88,23 +115,14 @@ export default function DashboardPage() {
   }, []);
 
   if (loading) {
-    return (
-      <div className="space-y-6 animate-pulse">
-        <div className="h-8 w-64 bg-slate-200 rounded-lg" />
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-28 bg-slate-200 rounded-2xl" />
-          ))}
-        </div>
-      </div>
-    );
+    return <PageLoadingSkeleton cards={4} />;
   }
 
   if (!data) {
     return (
-      <div className="p-6 bg-rose-50 border border-rose-200 rounded-2xl text-rose-700">
+      <Card className="p-6 border-rose-500/30 bg-rose-500/5 text-rose-700 dark:text-rose-400 text-sm">
         No se pudo cargar el panel principal. Verifica la conexión con PostgreSQL.
-      </div>
+      </Card>
     );
   }
 
@@ -123,244 +141,372 @@ export default function DashboardPage() {
     data.alerts.expiringWarranties.length +
     data.alerts.criticalTickets.length;
 
+  const downCount = data.kpis.downAssets || 0;
+
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Panel Principal TI</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Resumen en tiempo real del inventario, mantenimientos y alertas activas.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-            <Database className="w-3.5 h-3.5" />
-            PostgreSQL: {data.infrastructure.postgres}
-          </span>
-          <span
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${
-              data.infrastructure.redis === "online"
-                ? "bg-amber-50 text-amber-800 border-amber-200"
-                : "bg-slate-100 text-slate-600 border-slate-200"
-            }`}
-          >
-            <Zap className="w-3.5 h-3.5" />
-            Redis: {data.infrastructure.redis}
-            {data.cached ? " (caché)" : ""}
-          </span>
-          <Link
-            href="/equipos?nuevo=1"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium shadow-sm"
-          >
-            <Plus className="w-4 h-4" />
-            Nuevo Equipo
-          </Link>
-          <Link
-            href="/reportes?nuevo=1"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium shadow-sm"
-          >
-            <FileText className="w-4 h-4" />
-            Escribir Reporte
-          </Link>
-        </div>
-      </div>
+      <PageHeader
+        title="Panel General"
+        description="Estado operativo en tiempo real de infraestructura, soporte, recursos y alertas TI."
+        actions={
+          <>
+            <StatusBadge
+              tone={data.infrastructure.postgres === "online" ? "success" : "danger"}
+            >
+              <Database className="size-3" />
+              PG {data.infrastructure.postgres}
+            </StatusBadge>
+            <StatusBadge
+              tone={data.infrastructure.redis === "online" ? "info" : "neutral"}
+            >
+              <Zap className="size-3" />
+              Redis {data.infrastructure.redis}
+              {data.cached ? " · caché" : ""}
+            </StatusBadge>
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/reportes?nuevo=1">
+                <FileText className="size-3.5" />
+                Informe
+              </Link>
+            </Button>
+            <Button size="sm" asChild>
+              <Link href="/equipos?nuevo=1">
+                <Plus className="size-3.5" />
+                Nuevo equipo
+              </Link>
+            </Button>
+          </>
+        }
+      />
 
-      {/* KPI Cards */}
+      {/* Primary KPI Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-slate-500">Total Equipos</span>
-            <div className="p-2 rounded-xl bg-blue-50 text-blue-600">
-              <Monitor className="w-5 h-5" />
-            </div>
-          </div>
-          <p className="text-3xl font-bold text-slate-900 mt-2">{data.kpis.totalAssets}</p>
-          <p className="text-xs text-slate-500 mt-1">
-            {data.kpis.storageAssets} en almacén disponibles
-          </p>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-slate-500">Operativos</span>
-            <div className="p-2 rounded-xl bg-emerald-50 text-emerald-600">
-              <CheckCircle2 className="w-5 h-5" />
-            </div>
-          </div>
-          <p className="text-3xl font-bold text-emerald-700 mt-2">
-            {data.kpis.operationalAssets}
-          </p>
-          <p className="text-xs text-slate-500 mt-1">
-            {data.kpis.maintenanceAssets} en mantenimiento · {data.kpis.damagedAssets} dañados
-          </p>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-slate-500">Tickets Abiertos</span>
-            <div className="p-2 rounded-xl bg-rose-50 text-rose-600">
-              <LifeBuoy className="w-5 h-5" />
-            </div>
-          </div>
-          <p className="text-3xl font-bold text-slate-900 mt-2">{data.kpis.openTickets}</p>
-          <Link href="/tickets" className="text-xs text-blue-600 hover:underline mt-1 inline-block">
-            Ver mesa de fallas →
-          </Link>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-slate-500">Alertas Activas</span>
-            <div className="p-2 rounded-xl bg-amber-50 text-amber-600">
-              <AlertTriangle className="w-5 h-5" />
-            </div>
-          </div>
-          <p className="text-3xl font-bold text-amber-700 mt-2">{totalAlerts}</p>
-          <p className="text-xs text-slate-500 mt-1">
-            Mantenimientos próximos y garantías
-          </p>
-        </div>
+        <StatCard
+          label="Total de Equipos"
+          value={data.kpis.totalAssets}
+          subtext={`${data.kpis.storageAssets} disponibles en almacén`}
+          icon={Monitor}
+          href="/equipos"
+        />
+        <StatCard
+          label="Equipos Operativos"
+          value={data.kpis.operationalAssets}
+          subtext={`${data.kpis.maintenanceAssets} en mant. · ${data.kpis.damagedAssets} dañados`}
+          icon={CheckCircle2}
+          tone="success"
+          href="/equipos"
+        />
+        <StatCard
+          label="Tickets Abiertos"
+          value={data.kpis.openTickets}
+          subtext={`${data.kpis.slaOverdue || 0} vencidos · ${data.kpis.slaAtRisk || 0} en riesgo`}
+          icon={LifeBuoy}
+          tone={(data.kpis.slaOverdue || 0) > 0 ? "danger" : "default"}
+          href="/tickets"
+        />
+        <StatCard
+          label="Red en Vivo"
+          value={
+            downCount > 0
+              ? `${downCount} caído(s)`
+              : `${data.kpis.monitoredAssets || 0} en línea`
+          }
+          subtext={`SLA mensual: ${data.kpis.slaComplianceMonth ?? 100}%`}
+          icon={Activity}
+          tone={downCount > 0 ? "danger" : "success"}
+          pulse={undefined}
+          href="/monitoreo"
+        />
       </div>
 
-      {/* Alerts Section */}
+      {/* Secondary Strip: Operations & Finance */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <Link
+          href="/mantenimientos"
+          className="group rounded-xl border border-border bg-card p-3.5 hover:bg-accent/40 transition-colors flex items-center justify-between"
+        >
+          <div>
+            <p className="text-xs text-muted-foreground">Mantenimientos hoy</p>
+            <p className="text-lg font-semibold tabular-nums mt-0.5">
+              {data.kpis.todayMaintenances || 0}
+            </p>
+          </div>
+          <Wrench className="size-4 text-muted-foreground group-hover:text-foreground transition-colors" />
+        </Link>
+
+        <Link
+          href="/renovaciones"
+          className="group rounded-xl border border-border bg-card p-3.5 hover:bg-accent/40 transition-colors flex items-center justify-between"
+        >
+          <div>
+            <p className="text-xs text-muted-foreground">Renovaciones ≤ 30d</p>
+            <p className="text-lg font-semibold tabular-nums mt-0.5">
+              {data.kpis.renewals30d || 0}
+            </p>
+          </div>
+          <CalendarClock className="size-4 text-muted-foreground group-hover:text-foreground transition-colors" />
+        </Link>
+
+        <Link
+          href="/stock"
+          className="group rounded-xl border border-border bg-card p-3.5 hover:bg-accent/40 transition-colors flex items-center justify-between"
+        >
+          <div>
+            <p className="text-xs text-muted-foreground">Stock bajo mínimo</p>
+            <p className="text-lg font-semibold tabular-nums mt-0.5">
+              {data.kpis.lowStockCount || 0}
+            </p>
+          </div>
+          <AlertTriangle
+            className={
+              (data.kpis.lowStockCount || 0) > 0
+                ? "size-4 text-amber-500"
+                : "size-4 text-muted-foreground"
+            }
+          />
+        </Link>
+
+        <Link
+          href="/costos"
+          className="group rounded-xl border border-border bg-card p-3.5 hover:bg-accent/40 transition-colors flex items-center justify-between"
+        >
+          <div>
+            <p className="text-xs text-muted-foreground">Presupuesto TI anual</p>
+            <p className="text-lg font-semibold tabular-nums mt-0.5">
+              ${(data.kpis.annualCombinedUsd ?? 0).toLocaleString("es-ES")}
+            </p>
+          </div>
+          <DollarSign className="size-4 text-emerald-500" />
+        </Link>
+      </div>
+
+      {/* Actionable Alerts Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="flex items-center gap-2 mb-3">
-            <Wrench className="w-4 h-4 text-amber-600" />
-            <h2 className="font-semibold text-slate-900 text-sm">
-              Mantenimientos Próximos (15 días)
-            </h2>
-          </div>
-          {data.alerts.upcomingMaintenances.length === 0 ? (
-            <p className="text-sm text-slate-400">Sin mantenimientos pendientes próximos.</p>
-          ) : (
-            <ul className="space-y-2.5">
-              {data.alerts.upcomingMaintenances.map((m) => (
-                <li
-                  key={m.id}
-                  className="p-3 rounded-xl bg-amber-50/70 border border-amber-200/80 text-sm"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <Link
-                      href={`/equipos/${m.asset.id}`}
-                      className="font-semibold text-slate-900 hover:text-blue-600 truncate"
-                    >
-                      {m.asset.assetCode} · {m.asset.name}
-                    </Link>
-                    <span className="text-xs font-medium text-amber-800 shrink-0">
-                      {formatDateES(m.scheduledDate)}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-600 mt-1 line-clamp-2">{m.description}</p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="flex items-center gap-2 mb-3">
-            <CalendarClock className="w-4 h-4 text-sky-600" />
-            <h2 className="font-semibold text-slate-900 text-sm">
-              Garantías por Vencer (30 días)
-            </h2>
-          </div>
-          {data.alerts.expiringWarranties.length === 0 ? (
-            <p className="text-sm text-slate-400">Ninguna garantía vence en los próximos 30 días.</p>
-          ) : (
-            <ul className="space-y-2.5">
-              {data.alerts.expiringWarranties.map((a) => (
-                <li
-                  key={a.id}
-                  className="p-3 rounded-xl bg-sky-50/70 border border-sky-200/80 text-sm flex items-center justify-between gap-2"
-                >
-                  <Link
-                    href={`/equipos/${a.id}`}
-                    className="font-semibold text-slate-900 hover:text-blue-600 truncate"
+        <Card>
+          <CardHeader className="pb-3 flex-row items-center justify-between space-y-0">
+            <div className="flex items-center gap-2">
+              <Wrench className="size-4 text-amber-500" />
+              <CardTitle>Mantenimientos (15d)</CardTitle>
+            </div>
+            <Badge variant="outline" className="tabular-nums">
+              {data.alerts.upcomingMaintenances.length}
+            </Badge>
+          </CardHeader>
+          <CardContent>
+            {data.alerts.upcomingMaintenances.length === 0 ? (
+              <p className="text-xs text-muted-foreground py-4 text-center">
+                Sin mantenimientos próximos pendientes.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {data.alerts.upcomingMaintenances.map((m) => (
+                  <li
+                    key={m.id}
+                    className="rounded-lg border border-border bg-muted/30 p-2.5 text-xs"
                   >
-                    {a.assetCode} · {a.name}
-                  </Link>
-                  <span className="text-xs font-medium text-sky-800 shrink-0">
-                    {formatDateES(a.warrantyExpiry)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <Link
+                        href={`/equipos/${m.asset.id}`}
+                        className="font-medium text-foreground hover:underline truncate"
+                      >
+                        <span className="font-mono text-muted-foreground mr-1.5">
+                          {m.asset.assetCode}
+                        </span>
+                        {m.asset.name}
+                      </Link>
+                      <span className="text-[11px] font-mono text-amber-600 dark:text-amber-400 shrink-0">
+                        {formatDateES(m.scheduledDate)}
+                      </span>
+                    </div>
+                    <p className="text-muted-foreground mt-1 line-clamp-1">
+                      {m.description}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
 
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="flex items-center gap-2 mb-3">
-            <ShieldAlert className="w-4 h-4 text-rose-600" />
-            <h2 className="font-semibold text-slate-900 text-sm">
-              Tickets de Prioridad Alta / Crítica
-            </h2>
-          </div>
-          {data.alerts.criticalTickets.length === 0 ? (
-            <p className="text-sm text-slate-400">No hay incidencias críticas abiertas.</p>
-          ) : (
-            <ul className="space-y-2.5">
-              {data.alerts.criticalTickets.map((t) => (
-                <li
-                  key={t.id}
-                  className="p-3 rounded-xl bg-rose-50/70 border border-rose-200/80 text-sm"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-900 truncate">
-                      {t.ticketCode} · {t.title}
+        <Card>
+          <CardHeader className="pb-3 flex-row items-center justify-between space-y-0">
+            <div className="flex items-center gap-2">
+              <CalendarClock className="size-4 text-sky-500" />
+              <CardTitle>Garantías por Vencer</CardTitle>
+            </div>
+            <Badge variant="outline" className="tabular-nums">
+              {data.alerts.expiringWarranties.length}
+            </Badge>
+          </CardHeader>
+          <CardContent>
+            {data.alerts.expiringWarranties.length === 0 ? (
+              <p className="text-xs text-muted-foreground py-4 text-center">
+                Ninguna garantía vence en los próximos 30 días.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {data.alerts.expiringWarranties.map((a) => (
+                  <li
+                    key={a.id}
+                    className="rounded-lg border border-border bg-muted/30 p-2.5 text-xs flex items-center justify-between gap-2"
+                  >
+                    <Link
+                      href={`/equipos/${a.id}`}
+                      className="font-medium text-foreground hover:underline truncate"
+                    >
+                      <span className="font-mono text-muted-foreground mr-1.5">
+                        {a.assetCode}
+                      </span>
+                      {a.name}
+                    </Link>
+                    <span className="text-[11px] font-mono text-sky-600 dark:text-sky-400 shrink-0">
+                      {formatDateES(a.warrantyExpiry)}
                     </span>
-                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-200 text-rose-900 font-semibold">
-                      {t.priority}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-600 mt-1">Reportado por: {t.reporterName}</p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3 flex-row items-center justify-between space-y-0">
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="size-4 text-rose-500" />
+              <CardTitle>Incidencias Críticas</CardTitle>
+            </div>
+            <Badge variant="outline" className="tabular-nums">
+              {data.alerts.criticalTickets.length}
+            </Badge>
+          </CardHeader>
+          <CardContent>
+            {data.alerts.criticalTickets.length === 0 ? (
+              <p className="text-xs text-muted-foreground py-4 text-center">
+                {totalAlerts === 0
+                  ? "Todo tranquilo: sin alertas críticas abiertas."
+                  : "No hay incidencias críticas abiertas."}
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {data.alerts.criticalTickets.map((t) => (
+                  <li
+                    key={t.id}
+                    className="rounded-lg border border-border bg-muted/30 p-2.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <Link
+                        href={`/tickets/${t.id}`}
+                        className="font-medium text-foreground hover:underline truncate flex items-center gap-1"
+                      >
+                        <span className="font-mono text-muted-foreground">
+                          {t.ticketCode}
+                        </span>
+                        <span className="truncate">{t.title}</span>
+                        <ArrowUpRight className="size-3 shrink-0" />
+                      </Link>
+                      <Badge variant="destructive" className="text-[10px]">
+                        {t.priority}
+                      </Badge>
+                    </div>
+                    <p className="text-muted-foreground mt-1">
+                      Reporta: {t.reporterName}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
       </div>
 
       {/* Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-          <h2 className="font-semibold text-slate-900 mb-4">Equipos por Categoría</h2>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={categoryChartData}>
-                <XAxis dataKey="name" tick={{ fontSize: 12 }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
-                <Tooltip />
-                <Bar dataKey="cantidad" fill="#2563eb" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card>
+          <CardHeader>
+            <CardTitle>Equipos por Categoría</CardTitle>
+            <CardDescription>
+              Distribución actual del parque tecnológico registrado
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={categoryChartData}>
+                  <XAxis
+                    dataKey="name"
+                    tick={{ fontSize: 11, fill: "currentColor" }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tick={{ fontSize: 11, fill: "currentColor" }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      borderRadius: "8px",
+                      border: "1px solid var(--border)",
+                      backgroundColor: "var(--popover)",
+                      color: "var(--popover-foreground)",
+                      fontSize: "12px",
+                    }}
+                  />
+                  <Bar
+                    dataKey="cantidad"
+                    fill="var(--color-chart-1)"
+                    radius={[5, 5, 0, 0]}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </CardContent>
+        </Card>
 
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-          <h2 className="font-semibold text-slate-900 mb-4">Estado del Inventario</h2>
-          <div className="h-64 flex items-center justify-center">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={statusChartData}
-                  dataKey="value"
-                  nameKey="name"
-                  cx="50%"
-                  cy="50%"
-                  outerRadius={85}
-                  label
-                >
-                  {statusChartData.map((_, idx) => (
-                    <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
-                  ))}
-                </Pie>
-                <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
+        <Card>
+          <CardHeader>
+            <CardTitle>Estado del Inventario</CardTitle>
+            <CardDescription>
+              Proporción de equipos operativos, en almacén o mantenimiento
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="h-64 flex items-center justify-center">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={statusChartData}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={52}
+                    outerRadius={82}
+                    paddingAngle={2}
+                    label={({ name, value }) => `${name}: ${value}`}
+                  >
+                    {statusChartData.map((_, idx) => (
+                      <Cell
+                        key={idx}
+                        fill={PIE_COLORS[idx % PIE_COLORS.length]}
+                      />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    contentStyle={{
+                      borderRadius: "8px",
+                      border: "1px solid var(--border)",
+                      backgroundColor: "var(--popover)",
+                      color: "var(--popover-foreground)",
+                      fontSize: "12px",
+                    }}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+          </CardContent>
+        </Card>
       </div>
     </div>
   );

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
 import { invalidateCache, DASHBOARD_CACHE_KEY } from "@/lib/redis";
 
 const updateAssetSchema = z.object({
@@ -23,15 +24,24 @@ const updateAssetSchema = z.object({
   purchaseDate: z.string().optional().nullable(),
   warrantyExpiry: z.string().optional().nullable(),
   supplier: z.string().trim().optional().nullable(),
+  supplierId: z.coerce.number().int().positive().optional().nullable(),
   purchaseCost: z.coerce.number().nonnegative().optional().nullable(),
+  currency: z.enum(["USD", "Bs"]).optional(),
   notes: z.string().trim().optional().nullable(),
+  monitorEnabled: z.boolean().optional(),
+  monitorHost: z.string().trim().optional().nullable(),
+  monitorMethod: z.enum(["PING", "TCP", "HTTP"]).optional(),
+  monitorPort: z.coerce.number().int().positive().max(65535).optional().nullable(),
+  isCritical: z.boolean().optional(),
+  parentAssetId: z.coerce.number().int().positive().optional().nullable(),
+  uplinkPort: z.string().trim().optional().nullable(),
 });
 
 export async function GET(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { error } = await requireAuth();
+  const { session, error } = await requireAuth();
   if (error) return error;
 
   const { id } = await context.params;
@@ -45,7 +55,49 @@ export async function GET(
     include: {
       department: true,
       assignedEmployee: { include: { department: true } },
+      supplierRef: { select: { id: true, name: true, supportPhone: true, supportEmail: true } },
+      parentAsset: { select: { id: true, assetCode: true, name: true, category: true } },
+      agentReports: { orderBy: { createdAt: "desc" }, take: 10 },
       software: { orderBy: { createdAt: "desc" } },
+      licenseSeats: {
+        where: { releasedAt: null },
+        include: {
+          license: {
+            select: {
+              id: true,
+              name: true,
+              vendor: true,
+              licenseType: true,
+              expiryDate: true,
+            },
+          },
+        },
+        orderBy: { assignedAt: "desc" },
+      },
+      vaultItems:
+        session.role === "VIEWER"
+          ? false
+          : {
+              where: session.role === "TECH" ? { visibility: "COMPARTIDA" } : undefined,
+              select: {
+                id: true,
+                title: true,
+                kind: true,
+                username: true,
+                url: true,
+                host: true,
+                visibility: true,
+              },
+              orderBy: { title: "asc" },
+            },
+      stockMovements: {
+        include: {
+          item: { select: { id: true, sku: true, name: true, unit: true } },
+          location: { select: { id: true, name: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 30,
+      },
       maintenances: {
         include: { technician: { select: { id: true, name: true } } },
         orderBy: { scheduledDate: "desc" },
@@ -75,7 +127,7 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { error } = await requireAuth(["ADMIN", "TECH"]);
+  const { session, error } = await requireAuth(["ADMIN", "TECH"]);
   if (error) return error;
 
   const { id } = await context.params;
@@ -85,6 +137,11 @@ export async function PATCH(
   }
 
   try {
+    const before = await prisma.asset.findUnique({ where: { id: assetId } });
+    if (!before) {
+      return NextResponse.json({ error: "Equipo no encontrado" }, { status: 404 });
+    }
+
     const body = await req.json();
     const parsed = updateAssetSchema.safeParse(body);
     if (!parsed.success) {
@@ -113,12 +170,37 @@ export async function PATCH(
     if (d.warrantyExpiry !== undefined)
       data.warrantyExpiry = d.warrantyExpiry ? new Date(d.warrantyExpiry) : null;
     if (d.supplier !== undefined) data.supplier = d.supplier || null;
+    if (d.supplierId !== undefined) data.supplierId = d.supplierId || null;
     if (d.purchaseCost !== undefined) data.purchaseCost = d.purchaseCost ?? null;
+    if (d.currency !== undefined) data.currency = d.currency;
     if (d.notes !== undefined) data.notes = d.notes || null;
+    if (d.monitorEnabled !== undefined) data.monitorEnabled = d.monitorEnabled;
+    if (d.monitorHost !== undefined) data.monitorHost = d.monitorHost || null;
+    if (d.monitorMethod !== undefined) data.monitorMethod = d.monitorMethod;
+    if (d.monitorPort !== undefined) data.monitorPort = d.monitorPort ?? null;
+    if (d.isCritical !== undefined) data.isCritical = d.isCritical;
+    if (d.parentAssetId !== undefined && d.parentAssetId !== assetId) {
+      data.parentAssetId = d.parentAssetId || null;
+    }
+    if (d.uplinkPort !== undefined) data.uplinkPort = d.uplinkPort || null;
 
     const asset = await prisma.asset.update({
       where: { id: assetId },
       data,
+    });
+
+    await logAudit({
+      session,
+      action:
+        d.status !== undefined && Object.keys(data).length === 1
+          ? "STATUS_CHANGE"
+          : "UPDATE",
+      entity: "Asset",
+      entityId: asset.id,
+      entityLabel: `${asset.assetCode} ${asset.name}`,
+      before: before as unknown as Record<string, unknown>,
+      after: asset as unknown as Record<string, unknown>,
+      req,
     });
 
     await invalidateCache(DASHBOARD_CACHE_KEY);
@@ -133,10 +215,10 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { error } = await requireAuth(["ADMIN"]);
+  const { session, error } = await requireAuth(["ADMIN"]);
   if (error) return error;
 
   const { id } = await context.params;
@@ -146,7 +228,19 @@ export async function DELETE(
   }
 
   try {
+    const existing = await prisma.asset.findUnique({ where: { id: assetId } });
     await prisma.asset.delete({ where: { id: assetId } });
+    if (existing) {
+      await logAudit({
+        session,
+        action: "DELETE",
+        entity: "Asset",
+        entityId: assetId,
+        entityLabel: `${existing.assetCode} ${existing.name}`,
+        before: { assetCode: existing.assetCode, name: existing.name, status: existing.status },
+        req,
+      });
+    }
     await invalidateCache(DASHBOARD_CACHE_KEY);
     return NextResponse.json({ ok: true });
   } catch {

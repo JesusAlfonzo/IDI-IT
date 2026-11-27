@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
 import { getCachedJson, setCachedJson, invalidateCache } from "@/lib/redis";
 
 const DEPTS_CACHE_KEY = "catalog:departments";
@@ -30,7 +31,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const { error } = await requireAuth(["ADMIN", "TECH"]);
+  const { session, error } = await requireAuth(["ADMIN", "TECH"]);
   if (error) return error;
 
   try {
@@ -48,6 +49,16 @@ export async function POST(req: NextRequest) {
         name: parsed.data.name,
         location: parsed.data.location || null,
       },
+    });
+
+    await logAudit({
+      session,
+      action: "CREATE",
+      entity: "Department",
+      entityId: department.id,
+      entityLabel: department.name,
+      after: { name: department.name, location: department.location },
+      req,
     });
 
     await invalidateCache(DEPTS_CACHE_KEY);

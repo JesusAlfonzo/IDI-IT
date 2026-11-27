@@ -2,8 +2,33 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
-import { Building2, UserPlus, FileCheck, Printer, RotateCcw } from "lucide-react";
+import { toast } from "sonner";
+import {
+  Building2,
+  UserPlus,
+  FileCheck,
+  Printer,
+  RotateCcw,
+} from "lucide-react";
 import { formatDateES } from "@/lib/constants";
+import { PageHeader } from "@/components/shared/page-header";
+import { StatusBadge } from "@/components/shared/status-badge";
+import { useConfirm } from "@/components/shared/confirm-dialog";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 
 interface Department {
   id: number;
@@ -19,6 +44,7 @@ interface Employee {
   email: string | null;
   phone: string | null;
   department: { id: number; name: string } | null;
+  licenseSeats?: { id: number; license: { id: number; name: string } }[];
   _count: { assets: number };
 }
 
@@ -28,8 +54,17 @@ interface Assignment {
   assignedDate: string;
   returnedDate: string | null;
   conditionNotes: string | null;
-  asset: { id: number; assetCode: string; name: string; serialNumber: string | null };
-  employee: { id: number; fullName: string; department: { name: string } | null };
+  asset: {
+    id: number;
+    assetCode: string;
+    name: string;
+    serialNumber: string | null;
+  };
+  employee: {
+    id: number;
+    fullName: string;
+    department: { name: string } | null;
+  };
 }
 
 interface AssetOption {
@@ -39,11 +74,12 @@ interface AssetOption {
 }
 
 export default function PersonalPage() {
+  const confirm = useConfirm();
   const [departments, setDepartments] = useState<Department[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [assets, setAssets] = useState<AssetOption[]>([]);
-  const [tab, setTab] = useState<"actas" | "empleados" | "departamentos">("actas");
+  const [tab, setTab] = useState("actas");
 
   // Forms
   const [deptName, setDeptName] = useState("");
@@ -83,12 +119,13 @@ export default function PersonalPage() {
       body: JSON.stringify({ name: deptName, location: deptLoc }),
     });
     if (res.ok) {
+      toast.success("Departamento creado");
       setDeptName("");
       setDeptLoc("");
       loadAll();
     } else {
       const d = await res.json();
-      alert(d.error || "Error");
+      toast.error(d.error || "Error al crear departamento");
     }
   }
 
@@ -105,11 +142,15 @@ export default function PersonalPage() {
       }),
     });
     if (res.ok) {
+      toast.success("Empleado registrado");
       setEmpName("");
       setEmpPos("");
       setEmpEmail("");
       setEmpDeptId("");
       loadAll();
+    } else {
+      const d = await res.json();
+      toast.error(d.error || "Error al registrar empleado");
     }
   }
 
@@ -125,330 +166,327 @@ export default function PersonalPage() {
       }),
     });
     if (res.ok) {
+      toast.success("Equipo asignado y acta generada");
       setAsgAssetId("");
       setAsgEmpId("");
       setAsgNotes("");
       loadAll();
     } else {
       const d = await res.json();
-      alert(d.error || "No se pudo asignar el equipo.");
+      toast.error(d.error || "No se pudo asignar el equipo.");
     }
   }
 
   async function markReturned(id: number) {
-    if (!confirm("¿Confirmar la devolución de este equipo al almacén de TI?")) return;
+    const ok = await confirm({
+      title: "Confirmar devolución de equipo",
+      description:
+        "¿Deseas registrar la devolución de este equipo al almacén de TI?",
+      confirmText: "Confirmar devolución",
+    });
+    if (!ok) return;
     await fetch(`/api/assignments/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),
     });
+    toast.success("Devolución registrada");
     loadAll();
   }
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Personal, Áreas y Actas de Entrega</h1>
-        <p className="text-sm text-slate-500 mt-0.5">
-          Asigna equipos a empleados y genera actas de responsabilidad imprimibles con firmas.
-        </p>
-      </div>
+      <PageHeader
+        title="Personal, Áreas y Actas de Entrega"
+        description="Asigna equipos a colaboradores y genera actas formales de responsabilidad con firmas."
+      />
 
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
-        {[
-          { id: "actas", label: `Actas de Entrega (${assignments.length})`, icon: FileCheck },
-          { id: "empleados", label: `Empleados (${employees.length})`, icon: UserPlus },
-          { id: "departamentos", label: `Departamentos (${departments.length})`, icon: Building2 },
-        ].map((t) => {
-          const Icon = t.icon;
-          return (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id as typeof tab)}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium cursor-pointer ${
-                tab === t.id
-                  ? "bg-blue-600 text-white"
-                  : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
-              }`}
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList>
+          <TabsTrigger value="actas">
+            <FileCheck /> Actas de entrega ({assignments.length})
+          </TabsTrigger>
+          <TabsTrigger value="empleados">
+            <UserPlus /> Empleados ({employees.length})
+          </TabsTrigger>
+          <TabsTrigger value="departamentos">
+            <Building2 /> Departamentos ({departments.length})
+          </TabsTrigger>
+        </TabsList>
+
+        {/* Actas */}
+        <TabsContent value="actas" className="space-y-4">
+          <Card className="p-4">
+            <form
+              onSubmit={createAssignment}
+              className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end"
             >
-              <Icon className="w-4 h-4" />
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Tab Actas */}
-      {tab === "actas" && (
-        <div className="space-y-6">
-          <form
-            onSubmit={createAssignment}
-            className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm grid grid-cols-1 md:grid-cols-4 gap-3 items-end"
-          >
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Equipo *</label>
-              <select
-                required
-                value={asgAssetId}
-                onChange={(e) => setAsgAssetId(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
-              >
-                <option value="">Selecciona equipo...</option>
-                {assets.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.assetCode} - {a.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Empleado *</label>
-              <select
-                required
-                value={asgEmpId}
-                onChange={(e) => setAsgEmpId(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
-              >
-                <option value="">Selecciona empleado...</option>
-                {employees.map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.fullName}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
-                Condición / Accesorios
-              </label>
-              <input
-                type="text"
-                value={asgNotes}
-                onChange={(e) => setAsgNotes(e.target.value)}
-                placeholder="Ej: Con cargador y maletín"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
-              />
-            </div>
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer"
-            >
-              Asignar y Crear Acta
-            </button>
-          </form>
-
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-600">
-                  <tr>
-                    <th className="px-4 py-3">N° Acta</th>
-                    <th className="px-4 py-3">Equipo</th>
-                    <th className="px-4 py-3">Empleado</th>
-                    <th className="px-4 py-3">Entrega / Estado</th>
-                    <th className="px-4 py-3 text-right">Acciones</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {assignments.map((a) => (
-                    <tr key={a.id}>
-                      <td className="px-4 py-3 font-mono font-semibold text-slate-900">
-                        {a.actaNumber}
-                      </td>
-                      <td className="px-4 py-3">
-                        <Link
-                          href={`/equipos/${a.asset.id}`}
-                          className="font-medium text-blue-600 hover:underline"
-                        >
-                          {a.asset.assetCode} · {a.asset.name}
-                        </Link>
-                      </td>
-                      <td className="px-4 py-3">
-                        <p className="font-medium text-slate-900">{a.employee.fullName}</p>
-                        <p className="text-xs text-slate-500">
-                          {a.employee.department?.name || "—"}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3 text-xs">
-                        <p>Entregado: {formatDateES(a.assignedDate)}</p>
-                        {a.returnedDate ? (
-                          <span className="text-slate-500">
-                            Devuelto: {formatDateES(a.returnedDate)}
-                          </span>
-                        ) : (
-                          <span className="text-emerald-700 font-semibold">Asignación activa</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right space-x-2">
-                        <Link
-                          href={`/actas/${a.id}`}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                          Imprimir Acta
-                        </Link>
-                        {!a.returnedDate && (
-                          <button
-                            onClick={() => markReturned(a.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs cursor-pointer"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                            Devolver
-                          </button>
-                        )}
-                      </td>
-                    </tr>
+              <div className="space-y-1.5">
+                <Label>Equipo *</Label>
+                <NativeSelect
+                  required
+                  value={asgAssetId}
+                  onChange={(e) => setAsgAssetId(e.target.value)}
+                >
+                  <option value="">Selecciona equipo...</option>
+                  {assets.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.assetCode} - {a.name}
+                    </option>
                   ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
+                </NativeSelect>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Empleado *</Label>
+                <NativeSelect
+                  required
+                  value={asgEmpId}
+                  onChange={(e) => setAsgEmpId(e.target.value)}
+                >
+                  <option value="">Selecciona empleado...</option>
+                  {employees.map((emp) => (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.fullName}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Condición / accesorios</Label>
+                <Input
+                  value={asgNotes}
+                  onChange={(e) => setAsgNotes(e.target.value)}
+                  placeholder="Ej: Con cargador y maletín"
+                />
+              </div>
+              <Button type="submit">Asignar y crear acta</Button>
+            </form>
+          </Card>
 
-      {/* Tab Empleados */}
-      {tab === "empleados" && (
-        <div className="space-y-6">
-          <form
-            onSubmit={addEmployee}
-            className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm grid grid-cols-1 md:grid-cols-5 gap-3 items-end"
-          >
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
-                Nombre Completo *
-              </label>
-              <input
-                type="text"
-                required
-                value={empName}
-                onChange={(e) => setEmpName(e.target.value)}
-                placeholder="Ej: Ana Pérez"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Cargo</label>
-              <input
-                type="text"
-                value={empPos}
-                onChange={(e) => setEmpPos(e.target.value)}
-                placeholder="Ej: Asistente"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Correo</label>
-              <input
-                type="email"
-                value={empEmail}
-                onChange={(e) => setEmpEmail(e.target.value)}
-                placeholder="ana@empresa.com"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Departamento</label>
-              <select
-                value={empDeptId}
-                onChange={(e) => setEmpDeptId(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
-              >
-                <option value="">Sin departamento</option>
-                {departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
+          <Card className="overflow-hidden">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Nº Acta</TableHead>
+                  <TableHead>Equipo</TableHead>
+                  <TableHead>Empleado</TableHead>
+                  <TableHead>Entrega / Estado</TableHead>
+                  <TableHead className="text-right">Acciones</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {assignments.map((a) => (
+                  <TableRow key={a.id}>
+                    <TableCell className="font-mono font-medium text-xs">
+                      {a.actaNumber}
+                    </TableCell>
+                    <TableCell className="text-xs">
+                      <Link
+                        href={`/equipos/${a.asset.id}`}
+                        className="font-medium text-foreground hover:underline"
+                      >
+                        <span className="font-mono text-muted-foreground mr-1.5">
+                          {a.asset.assetCode}
+                        </span>
+                        {a.asset.name}
+                      </Link>
+                    </TableCell>
+                    <TableCell>
+                      <p className="text-xs font-medium text-foreground">
+                        {a.employee.fullName}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {a.employee.department?.name || "—"}
+                      </p>
+                    </TableCell>
+                    <TableCell className="text-xs">
+                      <p className="text-muted-foreground">
+                        Entregado: {formatDateES(a.assignedDate)}
+                      </p>
+                      {a.returnedDate ? (
+                        <StatusBadge tone="neutral" dot={false}>
+                          Devuelto {formatDateES(a.returnedDate)}
+                        </StatusBadge>
+                      ) : (
+                        <StatusBadge tone="success">Vigente</StatusBadge>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="inline-flex items-center gap-1.5">
+                        <Button size="xs" asChild>
+                          <Link href={`/actas/${a.id}`}>
+                            <Printer className="size-3.5" />
+                            Imprimir acta
+                          </Link>
+                        </Button>
+                        {!a.returnedDate && (
+                          <Button
+                            variant="outline"
+                            size="xs"
+                            onClick={() => markReturned(a.id)}
+                          >
+                            <RotateCcw className="size-3.5" />
+                            Devolver
+                          </Button>
+                        )}
+                      </div>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </select>
-            </div>
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer"
-            >
-              Agregar Empleado
-            </button>
-          </form>
+              </TableBody>
+            </Table>
+          </Card>
+        </TabsContent>
 
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-600">
-                <tr>
-                  <th className="px-4 py-3">Nombre</th>
-                  <th className="px-4 py-3">Cargo</th>
-                  <th className="px-4 py-3">Departamento</th>
-                  <th className="px-4 py-3">Equipos Asignados</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
+        {/* Empleados */}
+        <TabsContent value="empleados" className="space-y-4">
+          <Card className="p-4">
+            <form
+              onSubmit={addEmployee}
+              className="grid grid-cols-1 md:grid-cols-5 gap-3 items-end"
+            >
+              <div className="space-y-1.5">
+                <Label>Nombre completo *</Label>
+                <Input
+                  required
+                  value={empName}
+                  onChange={(e) => setEmpName(e.target.value)}
+                  placeholder="Ej: Ana Pérez"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Cargo</Label>
+                <Input
+                  value={empPos}
+                  onChange={(e) => setEmpPos(e.target.value)}
+                  placeholder="Ej: Analista"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Correo</Label>
+                <Input
+                  type="email"
+                  value={empEmail}
+                  onChange={(e) => setEmpEmail(e.target.value)}
+                  placeholder="ana@empresa.com"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Departamento</Label>
+                <NativeSelect
+                  value={empDeptId}
+                  onChange={(e) => setEmpDeptId(e.target.value)}
+                >
+                  <option value="">Sin departamento</option>
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
+              <Button type="submit">Agregar empleado</Button>
+            </form>
+          </Card>
+
+          <Card className="overflow-hidden">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Nombre</TableHead>
+                  <TableHead>Cargo</TableHead>
+                  <TableHead>Departamento</TableHead>
+                  <TableHead>Equipos</TableHead>
+                  <TableHead>Licencias asignadas</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {employees.map((e) => (
-                  <tr key={e.id}>
-                    <td className="px-4 py-3 font-medium text-slate-900">{e.fullName}</td>
-                    <td className="px-4 py-3 text-slate-600">{e.position || "—"}</td>
-                    <td className="px-4 py-3 text-slate-600">{e.department?.name || "—"}</td>
-                    <td className="px-4 py-3 font-semibold text-blue-700">{e._count.assets}</td>
-                  </tr>
+                  <TableRow key={e.id}>
+                    <TableCell className="font-medium text-xs">
+                      {e.fullName}
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {e.position || "—"}
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {e.department?.name || "—"}
+                    </TableCell>
+                    <TableCell className="font-semibold tabular-nums text-xs">
+                      {e._count.assets}
+                    </TableCell>
+                    <TableCell className="text-xs">
+                      {e.licenseSeats && e.licenseSeats.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {e.licenseSeats.map((ls) => (
+                            <Badge key={ls.id} variant="secondary" asChild>
+                              <Link href={`/licencias/${ls.license.id}`}>
+                                {ls.license.name}
+                              </Link>
+                            </Badge>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">0</span>
+                      )}
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+              </TableBody>
+            </Table>
+          </Card>
+        </TabsContent>
 
-      {/* Tab Departamentos */}
-      {tab === "departamentos" && (
-        <div className="space-y-6">
-          <form
-            onSubmit={addDepartment}
-            className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm grid grid-cols-1 md:grid-cols-3 gap-3 items-end"
-          >
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
-                Nombre del Departamento *
-              </label>
-              <input
-                type="text"
-                required
-                value={deptName}
-                onChange={(e) => setDeptName(e.target.value)}
-                placeholder="Ej: Recursos Humanos"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Ubicación</label>
-              <input
-                type="text"
-                value={deptLoc}
-                onChange={(e) => setDeptLoc(e.target.value)}
-                placeholder="Ej: Piso 2 - Oficina 204"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
-              />
-            </div>
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer"
+        {/* Departamentos */}
+        <TabsContent value="departamentos" className="space-y-4">
+          <Card className="p-4">
+            <form
+              onSubmit={addDepartment}
+              className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end"
             >
-              Crear Departamento
-            </button>
-          </form>
+              <div className="space-y-1.5">
+                <Label>Nombre del departamento *</Label>
+                <Input
+                  required
+                  value={deptName}
+                  onChange={(e) => setDeptName(e.target.value)}
+                  placeholder="Ej: Recursos Humanos"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Ubicación</Label>
+                <Input
+                  value={deptLoc}
+                  onChange={(e) => setDeptLoc(e.target.value)}
+                  placeholder="Ej: Piso 2 - Oficina 204"
+                />
+              </div>
+              <Button type="submit">Crear departamento</Button>
+            </form>
+          </Card>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {departments.map((d) => (
-              <div
-                key={d.id}
-                className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm"
-              >
-                <h3 className="font-semibold text-slate-900">{d.name}</h3>
-                <p className="text-xs text-slate-500 mt-0.5">{d.location || "Sin ubicación"}</p>
-                <div className="flex gap-4 mt-3 text-xs font-medium text-slate-700">
-                  <span>{d._count.employees} empleados</span>
-                  <span>{d._count.assets} equipos</span>
+              <Card key={d.id} className="p-5 space-y-2">
+                <div>
+                  <h3 className="font-semibold text-sm text-foreground">
+                    {d.name}
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    {d.location || "Sin ubicación"}
+                  </p>
                 </div>
-              </div>
+                <div className="flex gap-2 pt-1">
+                  <Badge variant="outline">
+                    {d._count.employees} empleados
+                  </Badge>
+                  <Badge variant="outline">{d._count.assets} equipos</Badge>
+                </div>
+              </Card>
             ))}
           </div>
-        </div>
-      )}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

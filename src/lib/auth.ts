@@ -9,9 +9,20 @@ import type { Role } from "@prisma/client";
 export const SESSION_COOKIE_NAME = "idi_it_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 12; // 12 horas
 
+const DEFAULT_DEV_JWT_SECRET =
+  "idi-it-super-secret-jwt-key-change-in-production-2026";
+
 function getJwtSecret(): Uint8Array {
-  const secret =
-    process.env.JWT_SECRET || "idi-it-super-secret-jwt-key-change-in-production-2026";
+  const secret = process.env.JWT_SECRET?.trim() || DEFAULT_DEV_JWT_SECRET;
+  if (
+    process.env.NODE_ENV === "production" &&
+    secret === DEFAULT_DEV_JWT_SECRET &&
+    process.env.ALLOW_DEFAULT_JWT !== "1"
+  ) {
+    throw new Error(
+      "JWT_SECRET inseguro en producción. Define una clave aleatoria en .env antes de iniciar."
+    );
+  }
   return new TextEncoder().encode(secret);
 }
 
