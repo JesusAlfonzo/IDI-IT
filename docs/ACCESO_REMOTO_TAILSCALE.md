@@ -28,7 +28,7 @@ Tailscale crea una red privada cifrada (VPN) entre la PC donde corre IDI-IT y tu
    ```env
    APP_PUBLIC_URL="http://NOMBRE-DE-TU-PC:3000"
    ```
-   Luego reinicia `iniciar-sistema.bat`.
+   Luego reinicia el sistema ejecutando `npm run start:win` (`scripts\start.bat` en Windows) o `npm run start:linux` (`scripts/start.sh` en Linux).
 
 ## Opcional: Activar HTTPS automático
 Si quieres candado verde HTTPS dentro de tu red Tailscale, ejecuta una sola vez en la PC servidor:
