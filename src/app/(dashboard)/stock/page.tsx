@@ -9,6 +9,7 @@ import {
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { TableLoadingSkeleton } from "@/components/shared/loading-skeleton";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -71,6 +72,7 @@ export default function StockPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        icon={Boxes}
         title="Stock de Repuestos y Consumibles"
         description={`Control multi-almacén (${locations
           .map((l) => l.name)
@@ -94,124 +96,124 @@ export default function StockPage() {
       />
 
       <Card className="p-3">
-        <label className="inline-flex items-center gap-2.5 text-xs font-medium cursor-pointer">
+        <label className="inline-flex flex-wrap items-center gap-2.5 text-xs font-medium cursor-pointer">
           <Switch checked={onlyLow} onCheckedChange={setOnlyLow} />
           Mostrar solo artículos con stock bajo (≤ mínimo)
         </label>
       </Card>
 
-      <Card className="overflow-hidden">
-        {loading ? (
-          <div className="p-8 text-center text-xs text-muted-foreground">
-            Cargando stock...
-          </div>
-        ) : displayed.length === 0 ? (
-          <EmptyState
-            icon={Boxes}
-            title="Sin artículos para mostrar"
-            description="No hay consumibles o repuestos registrados con este filtro."
-            className="border-0 rounded-none"
-            action={
-              <Button size="sm" onClick={() => setShowNew(true)}>
-                <Plus className="size-3.5" />
-                Agregar artículo
-              </Button>
-            }
-          />
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>SKU / Artículo</TableHead>
-                {locations.map((l) => (
-                  <TableHead key={l.id} className="text-center">
-                    {l.name}
-                  </TableHead>
-                ))}
-                <TableHead className="text-center">Total / Mín.</TableHead>
-                <TableHead className="text-right">Movimientos rápidos</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {displayed.map((it) => (
-                <TableRow key={it.id}>
-                  <TableCell>
-                    <Link
-                      href={`/stock/${it.id}`}
-                      className="font-medium text-foreground hover:underline"
-                    >
-                      {it.name}
-                    </Link>
-                    <p className="text-xs text-muted-foreground">
-                      <span className="font-mono">{it.sku}</span>
-                      {it.compatibleWith ? ` · Compatible: ${it.compatibleWith}` : ""}
-                    </p>
-                  </TableCell>
-                  {locations.map((l) => {
-                    const qty =
-                      it.levels.find((lv) => lv.locationId === l.id)?.quantity ?? 0;
-                    return (
-                      <TableCell
-                        key={l.id}
-                        className="text-center font-mono tabular-nums text-xs"
+      {loading ? (
+        <TableLoadingSkeleton columns={Math.max(4, locations.length + 3)} rows={6} />
+      ) : (
+        <Card className="overflow-hidden">
+          {displayed.length === 0 ? (
+            <EmptyState
+              icon={Boxes}
+              title="Sin artículos para mostrar"
+              description="No hay consumibles o repuestos registrados con este filtro."
+              className="border-0 rounded-none"
+              action={
+                <Button size="sm" onClick={() => setShowNew(true)}>
+                  <Plus className="size-3.5" />
+                  Agregar artículo
+                </Button>
+              }
+            />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>SKU / Artículo</TableHead>
+                  {locations.map((l) => (
+                    <TableHead key={l.id} className="text-center">
+                      {l.name}
+                    </TableHead>
+                  ))}
+                  <TableHead className="text-center">Total / Mín.</TableHead>
+                  <TableHead className="text-right">Movimientos rápidos</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {displayed.map((it) => (
+                  <TableRow key={it.id}>
+                    <TableCell>
+                      <Link
+                        href={`/stock/${it.id}`}
+                        className="font-medium text-foreground hover:underline"
                       >
-                        {qty}
-                      </TableCell>
-                    );
-                  })}
-                  <TableCell className="text-center">
-                    <StatusBadge dot={false} tone={it.lowStock ? "danger" : "success"}>
-                      <span className="tabular-nums">
-                        {it.totalQty} / mín {it.minStock}
-                      </span>
-                    </StatusBadge>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="inline-flex flex-wrap justify-end gap-1">
-                      <Button
-                        variant="outline"
-                        size="xs"
-                        onClick={() => setMovModal({ item: it, type: "ENTRADA" })}
-                        title="Registrar compra / entrada"
-                      >
-                        <ArrowDownCircle className="size-3 text-emerald-600 dark:text-emerald-400" />
-                        Entrada
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="xs"
-                        onClick={() => setMovModal({ item: it, type: "SALIDA" })}
-                        title="Descontar repuesto usado"
-                      >
-                        <ArrowUpCircle className="size-3 text-rose-600 dark:text-rose-400" />
-                        Salida
-                      </Button>
-                      {locations.length > 1 && (
+                        {it.name}
+                      </Link>
+                      <p className="text-xs text-muted-foreground">
+                        <span className="font-mono">{it.sku}</span>
+                        {it.compatibleWith ? ` · Compatible: ${it.compatibleWith}` : ""}
+                      </p>
+                    </TableCell>
+                    {locations.map((l) => {
+                      const qty =
+                        it.levels.find((lv) => lv.locationId === l.id)?.quantity ?? 0;
+                      return (
+                        <TableCell
+                          key={l.id}
+                          className="text-center font-mono tabular-nums text-xs"
+                        >
+                          {qty}
+                        </TableCell>
+                      );
+                    })}
+                    <TableCell className="text-center">
+                      <StatusBadge dot={false} tone={it.lowStock ? "danger" : "success"}>
+                        <span className="tabular-nums">
+                          {it.totalQty} / mín {it.minStock}
+                        </span>
+                      </StatusBadge>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="inline-flex flex-wrap justify-end gap-1">
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          onClick={() => setMovModal({ item: it, type: "ENTRADA" })}
+                          title="Registrar compra / entrada"
+                        >
+                          <ArrowDownCircle className="size-3 text-emerald-600 dark:text-emerald-400" />
+                          Entrada
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          onClick={() => setMovModal({ item: it, type: "SALIDA" })}
+                          title="Descontar repuesto usado"
+                        >
+                          <ArrowUpCircle className="size-3 text-rose-600 dark:text-rose-400" />
+                          Salida
+                        </Button>
+                        {locations.length > 1 && (
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => setMovModal({ item: it, type: "TRANSFERENCIA" })}
+                            title="Transferir entre almacenes"
+                          >
+                            <ArrowLeftRight className="size-3.5" />
+                          </Button>
+                        )}
                         <Button
                           variant="ghost"
                           size="icon-sm"
-                          onClick={() => setMovModal({ item: it, type: "TRANSFERENCIA" })}
-                          title="Transferir entre almacenes"
+                          onClick={() => setMovModal({ item: it, type: "AJUSTE" })}
+                          title="Ajuste por conteo físico"
                         >
-                          <ArrowLeftRight className="size-3.5" />
+                          <ClipboardCheck className="size-3.5" />
                         </Button>
-                      )}
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => setMovModal({ item: it, type: "AJUSTE" })}
-                        title="Ajuste por conteo físico"
-                      >
-                        <ClipboardCheck className="size-3.5" />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </Card>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </Card>
+      )}
 
       <StockMovementDialog
         target={movModal}

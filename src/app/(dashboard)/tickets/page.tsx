@@ -1,9 +1,19 @@
 "use client";
 
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, Suspense } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Plus, LifeBuoy, CheckCircle2, Wrench, BookOpen } from "lucide-react";
+import {
+  Plus,
+  LifeBuoy,
+  CheckCircle2,
+  Wrench,
+  BookOpen,
+  RotateCcw,
+  Flame,
+  Clock,
+} from "lucide-react";
 import {
   TICKET_PRIORITIES,
   TICKET_STATUSES,
@@ -12,12 +22,14 @@ import {
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { CardListSkeleton } from "@/components/shared/loading-skeleton";
 import { PaginationBar } from "@/components/shared/pagination-bar";
 import type { PaginationMeta } from "@/shared/schemas/pagination";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
@@ -57,7 +69,10 @@ interface AssetOption {
   name: string;
 }
 
-export default function TicketsPage() {
+function TicketsContent() {
+  const searchParams = useSearchParams();
+  const openFromQuery =
+    searchParams.get("nuevo") === "1" || searchParams.get("new") === "1";
   const [tickets, setTickets] = useState<TicketRow[]>([]);
   const [assets, setAssets] = useState<AssetOption[]>([]);
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -68,10 +83,26 @@ export default function TicketsPage() {
   const [pageSize, setPageSize] = useState(25);
   const [pagination, setPagination] = useState<PaginationMeta | null>(null);
   const [loading, setLoading] = useState(true);
-  const [showCreate, setShowCreate] = useState(false);
+  const [showCreate, setShowCreate] = useState(openFromQuery);
   const [resolvingTicket, setResolvingTicket] = useState<TicketRow | null>(null);
   const [resolutionText, setResolutionText] = useState("");
   const [convertToMaint, setConvertToMaint] = useState(false);
+
+  useEffect(() => {
+    if (openFromQuery) setShowCreate(true);
+  }, [openFromQuery]);
+
+  const activeFilters =
+    (statusFilter !== "ALL" ? 1 : 0) +
+    (priorityFilter !== "ALL" ? 1 : 0) +
+    (slaFilter !== "ALL" ? 1 : 0);
+
+  const resetFilters = () => {
+    setStatusFilter("ALL");
+    setPriorityFilter("ALL");
+    setSlaFilter("ALL");
+    setPage(1);
+  };
 
   // Create form
   const [reporterName, setReporterName] = useState("");
@@ -185,6 +216,7 @@ export default function TicketsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        icon={LifeBuoy}
         title="Tickets y Registro de Fallas"
         description="Mesa de ayuda interna con seguimiento de tiempos objetivo de respuesta y resolución (SLA)."
         actions={
@@ -195,9 +227,76 @@ export default function TicketsPage() {
         }
       />
 
-      {/* Filter Bar */}
-      <Card className="p-3">
-        <div className="flex flex-wrap items-center gap-2.5">
+      {/* Quick Filter Pills & Filter Bar */}
+      <Card className="p-3 space-y-3">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          <Button
+            type="button"
+            variant={
+              statusFilter === "ALL" && slaFilter === "ALL"
+                ? "default"
+                : "outline"
+            }
+            size="xs"
+            onClick={() => {
+              setStatusFilter("ALL");
+              setSlaFilter("ALL");
+              setPage(1);
+            }}
+            className="rounded-full shrink-0"
+          >
+            Todos
+          </Button>
+          <Button
+            type="button"
+            variant={slaFilter === "VENCIDO" ? "destructive" : "outline"}
+            size="xs"
+            onClick={() => {
+              setSlaFilter(slaFilter === "VENCIDO" ? "ALL" : "VENCIDO");
+              setPage(1);
+            }}
+            className="rounded-full shrink-0"
+          >
+            <Flame className="size-3" />
+            SLA vencido
+          </Button>
+          <Button
+            type="button"
+            variant={slaFilter === "EN_RIESGO" ? "default" : "outline"}
+            size="xs"
+            onClick={() => {
+              setSlaFilter(slaFilter === "EN_RIESGO" ? "ALL" : "EN_RIESGO");
+              setPage(1);
+            }}
+            className="rounded-full shrink-0"
+          >
+            <Clock className="size-3" />
+            En riesgo
+          </Button>
+          <span className="h-4 w-px bg-border mx-1 shrink-0" />
+          {TICKET_STATUSES.map((s) => {
+            const active = statusFilter === s.value;
+            return (
+              <Button
+                key={s.value}
+                type="button"
+                variant={active ? "secondary" : "ghost"}
+                size="xs"
+                onClick={() => {
+                  setStatusFilter(active ? "ALL" : s.value);
+                  setPage(1);
+                }}
+                className={`rounded-full shrink-0 ${
+                  active ? "ring-1 ring-border font-semibold" : "text-muted-foreground"
+                }`}
+              >
+                {s.label}
+              </Button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-border/60">
           <div className="w-full sm:w-44">
             <NativeSelect
               value={statusFilter}
@@ -244,6 +343,20 @@ export default function TicketsPage() {
               <option value="EN_RIESGO">Solo por vencer</option>
             </NativeSelect>
           </div>
+          {activeFilters > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={resetFilters}
+              className="text-xs text-muted-foreground hover:text-foreground"
+            >
+              <RotateCcw className="size-3.5" />
+              Limpiar
+              <Badge variant="secondary" className="ml-1 px-1.5 py-0 text-[10px]">
+                {activeFilters}
+              </Badge>
+            </Button>
+          )}
           <div className="w-full sm:w-56 sm:ml-auto">
             <NativeSelect
               value={sortBy}
@@ -262,9 +375,7 @@ export default function TicketsPage() {
       {/* Tickets List */}
       <div className="space-y-2.5">
         {loading ? (
-          <Card className="p-8 text-center text-xs text-muted-foreground">
-            Cargando tickets...
-          </Card>
+          <CardListSkeleton count={5} />
         ) : tickets.length === 0 ? (
           <EmptyState
             icon={LifeBuoy}
@@ -291,10 +402,19 @@ export default function TicketsPage() {
                       ? "success"
                       : "info";
 
+              const borderAccent =
+                t.status === "RESUELTO" || t.status === "CERRADO"
+                  ? "border-l-emerald-500"
+                  : t.sla?.state === "VENCIDO" || t.priority === "CRITICA"
+                    ? "border-l-rose-500"
+                    : t.sla?.state === "EN_RIESGO" || t.priority === "ALTA"
+                      ? "border-l-amber-500"
+                      : "border-l-primary/50";
+
               return (
                 <Card
                   key={t.id}
-                  className="p-4 flex flex-col md:flex-row md:items-start justify-between gap-4"
+                  className={`card-interactive border-l-4 ${borderAccent} p-4 flex flex-col md:flex-row md:items-start justify-between gap-4`}
                 >
                   <div className="space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -553,5 +673,13 @@ export default function TicketsPage() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+export default function TicketsPage() {
+  return (
+    <Suspense fallback={<CardListSkeleton count={5} />}>
+      <TicketsContent />
+    </Suspense>
   );
 }

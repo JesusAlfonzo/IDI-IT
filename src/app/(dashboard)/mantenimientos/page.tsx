@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import * as XLSX from "xlsx";
 import { toast } from "sonner";
-import { Plus, Download, CheckCircle2, Wrench, Play } from "lucide-react";
+import { Plus, Download, CheckCircle2, Wrench, Play, RotateCcw } from "lucide-react";
 import {
   MAINTENANCE_TYPES,
   MAINTENANCE_STATUSES,
@@ -13,7 +13,7 @@ import {
 } from "@shared/constants";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
-import { PageLoadingSkeleton } from "@/components/shared/loading-skeleton";
+import { CardListSkeleton } from "@/components/shared/loading-skeleton";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,16 +53,29 @@ interface AssetOption {
 
 function MantenimientosContent() {
   const searchParams = useSearchParams();
+  const queryAssetId = searchParams.get("assetId") || "";
+  const openFromQuery =
+    searchParams.get("nuevo") === "1" ||
+    searchParams.get("new") === "1" ||
+    Boolean(queryAssetId);
   const [items, setItems] = useState<MaintenanceRow[]>([]);
   const [assets, setAssets] = useState<AssetOption[]>([]);
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [typeFilter, setTypeFilter] = useState("ALL");
   const [loading, setLoading] = useState(true);
-  const [showModal, setShowModal] = useState(Boolean(searchParams.get("assetId")));
+  const [showModal, setShowModal] = useState(openFromQuery);
   const [saving, setSaving] = useState(false);
 
   // Form
-  const [assetId, setAssetId] = useState(searchParams.get("assetId") || "");
+  const [assetId, setAssetId] = useState(queryAssetId);
+
+  useEffect(() => {
+    if (openFromQuery) setShowModal(true);
+    if (queryAssetId) setAssetId(queryAssetId);
+  }, [openFromQuery, queryAssetId]);
+
+  const activeFilters =
+    (statusFilter !== "ALL" ? 1 : 0) + (typeFilter !== "ALL" ? 1 : 0);
   const [type, setType] = useState("PREVENTIVO");
   const [status, setStatus] = useState("PROGRAMADO");
   const [scheduledDate, setScheduledDate] = useState(
@@ -196,6 +209,7 @@ function MantenimientosContent() {
   return (
     <div className="space-y-6">
       <PageHeader
+        icon={Wrench}
         title="Control de Mantenimientos"
         description="Programa mantenimientos preventivos, registra reparaciones y descuenta repuestos automáticamente."
         actions={
@@ -214,7 +228,7 @@ function MantenimientosContent() {
 
       {/* Filters */}
       <Card className="p-3">
-        <div className="flex flex-wrap gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <div className="w-full sm:w-52">
             <NativeSelect
               value={statusFilter}
@@ -241,15 +255,37 @@ function MantenimientosContent() {
               ))}
             </NativeSelect>
           </div>
+          {activeFilters > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setStatusFilter("ALL");
+                setTypeFilter("ALL");
+              }}
+              className="text-xs text-muted-foreground hover:text-foreground"
+            >
+              <RotateCcw className="size-3.5" />
+              Limpiar filtros
+              <Badge variant="secondary" className="ml-1 px-1.5 py-0 text-[10px]">
+                {activeFilters}
+              </Badge>
+            </Button>
+          )}
+          {!loading && (
+            <div className="sm:ml-auto flex items-center gap-2">
+              <Badge variant="outline" className="tabular-nums text-xs font-normal">
+                {items.length} {items.length === 1 ? "registro" : "registros"}
+              </Badge>
+            </div>
+          )}
         </div>
       </Card>
 
       {/* List */}
       <div className="space-y-2.5">
         {loading ? (
-          <Card className="p-8 text-center text-xs text-muted-foreground">
-            Cargando mantenimientos...
-          </Card>
+          <CardListSkeleton count={4} />
         ) : items.length === 0 ? (
           <EmptyState
             icon={Wrench}
@@ -268,7 +304,7 @@ function MantenimientosContent() {
             return (
               <Card
                 key={m.id}
-                className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                className="card-interactive p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
               >
                 <div className="space-y-1.5 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
@@ -508,7 +544,7 @@ function MantenimientosContent() {
 
 export default function MantenimientosPage() {
   return (
-    <Suspense fallback={<PageLoadingSkeleton cards={0} />}>
+    <Suspense fallback={<CardListSkeleton count={4} />}>
       <MantenimientosContent />
     </Suspense>
   );

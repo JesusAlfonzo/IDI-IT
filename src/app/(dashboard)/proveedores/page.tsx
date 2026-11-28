@@ -4,6 +4,7 @@ import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
+  Truck,
   Building2,
   Plus,
   Phone,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
+import { CardGridSkeleton } from "@/components/shared/loading-skeleton";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -125,6 +127,7 @@ export default function ProveedoresPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        icon={Truck}
         title="Directorio de Proveedores"
         description="Contactos de soporte técnico, números de cuenta/cliente, SLA acordado y recursos vinculados."
         actions={
@@ -136,7 +139,7 @@ export default function ProveedoresPage() {
       />
 
       <Card className="p-3">
-        <div className="relative">
+        <div className="relative w-full">
           <Search className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
           <Input
             value={search}
@@ -148,9 +151,7 @@ export default function ProveedoresPage() {
       </Card>
 
       {loading ? (
-        <Card className="p-10 text-center text-xs text-muted-foreground">
-          Cargando proveedores...
-        </Card>
+        <CardGridSkeleton count={6} />
       ) : suppliers.length === 0 ? (
         <EmptyState
           icon={Building2}
@@ -164,9 +165,12 @@ export default function ProveedoresPage() {
           }
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4">
           {suppliers.map((s) => (
-            <Card key={s.id} className="p-5 justify-between gap-4">
+            <Card
+              key={s.id}
+              className="card-interactive p-5 justify-between gap-4"
+            >
               <div className="space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div>

@@ -1,8 +1,10 @@
 "use client";
 
-import React from "react";
-import { Lock, Plus, ShieldAlert, Unlock } from "lucide-react";
+import React, { Suspense, useEffect, useRef } from "react";
+import { useSearchParams } from "next/navigation";
+import { KeyRound, Lock, Plus, ShieldAlert, Unlock } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageLoadingSkeleton } from "@/components/shared/loading-skeleton";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useVault } from "@/features/vault/hooks/useVault";
@@ -15,7 +17,12 @@ import {
   VaultWifiQrDialog,
 } from "@/features/vault/components/VaultDialogs";
 
-export default function BovedaPage() {
+function BovedaContent() {
+  const searchParams = useSearchParams();
+  const wantCreate =
+    searchParams.get("nuevo") === "1" || searchParams.get("new") === "1";
+  const pendingCreateRef = useRef(wantCreate);
+
   const {
     folders,
     items,
@@ -48,6 +55,20 @@ export default function BovedaPage() {
     handleDelete,
   } = useVault();
 
+  useEffect(() => {
+    if (wantCreate) pendingCreateRef.current = true;
+  }, [wantCreate]);
+
+  useEffect(() => {
+    if (!pendingCreateRef.current || loading || forbidden) return;
+    if (unlocked) {
+      pendingCreateRef.current = false;
+      setShowCreate(true);
+    } else {
+      setShowUnlockModal(true);
+    }
+  }, [unlocked, loading, forbidden, setShowCreate, setShowUnlockModal]);
+
   if (forbidden) {
     return (
       <Card className="p-6 border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 text-sm">
@@ -59,6 +80,7 @@ export default function BovedaPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        icon={KeyRound}
         title="Bóveda Segura de Contraseñas"
         description="Cifrado AES-256-GCM. Cada lectura solicita confirmar identidad, se oculta en 30 s y queda auditada."
         actions={
@@ -97,13 +119,15 @@ export default function BovedaPage() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-        <VaultFoldersSidebar
-          folders={folders}
-          selectedFolder={selectedFolder}
-          onSelectFolder={setSelectedFolder}
-          onFolderCreated={loadData}
-        />
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <div className="xl:col-span-3">
+          <VaultFoldersSidebar
+            folders={folders}
+            selectedFolder={selectedFolder}
+            onSelectFolder={setSelectedFolder}
+            onFolderCreated={loadData}
+          />
+        </div>
 
         <VaultCredentialsList
           items={items}
@@ -143,5 +167,13 @@ export default function BovedaPage() {
         onCreated={loadData}
       />
     </div>
+  );
+}
+
+export default function BovedaPage() {
+  return (
+    <Suspense fallback={<PageLoadingSkeleton cards={2} />}>
+      <BovedaContent />
+    </Suspense>
   );
 }

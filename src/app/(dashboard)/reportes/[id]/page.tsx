@@ -90,12 +90,13 @@ export default function ReportDetailPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto">
+    <div className="space-y-6">
       <div className="no-print">
         <PageHeader
           backHref="/reportes"
           backLabel="Volver a reportes"
           title={report.title}
+          description={`${report.reportCode} · Dirigido a ${report.recipient}`}
           actions={
             <>
               <Button size="sm" onClick={() => window.print()}>
@@ -128,7 +129,8 @@ export default function ReportDetailPage() {
       </div>
 
       {/* Printable Document Sheet (forced light surface even in Dark Mode) */}
-      <article className="print-card print-sheet rounded-2xl border border-zinc-200 shadow-xs p-8 sm:p-10 space-y-8">
+      <div className="rounded-2xl border border-border/60 bg-muted/30 p-4 sm:p-8 print:border-0 print:bg-transparent print:p-0">
+        <article className="print-card print-sheet mx-auto max-w-[210mm] print:max-w-none rounded-2xl border border-zinc-200 shadow-xs p-8 sm:p-10 space-y-8">
         {/* Letterhead */}
         <header className="border-b-2 border-zinc-900 pb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -263,7 +265,8 @@ export default function ReportDetailPage() {
             <p>Recibido / Revisado</p>
           </div>
         </footer>
-      </article>
+        </article>
+      </div>
     </div>
   );
 }

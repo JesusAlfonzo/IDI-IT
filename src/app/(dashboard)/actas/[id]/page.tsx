@@ -63,12 +63,13 @@ export default function ActaDetailPage() {
     );
 
   return (
-    <div className="space-y-6 max-w-3xl mx-auto">
+    <div className="space-y-6">
       <div className="no-print">
         <PageHeader
           backHref="/personal"
           backLabel="Volver a personal y actas"
           title={`Acta ${acta.actaNumber}`}
+          description={`${acta.employee.fullName} · ${acta.asset.assetCode} (${acta.asset.name})`}
           actions={
             <Button size="sm" onClick={() => window.print()}>
               <Printer className="size-3.5" />
@@ -79,7 +80,8 @@ export default function ActaDetailPage() {
       </div>
 
       {/* Printable Sheet (always crisp black-on-white even in Dark Mode) */}
-      <article className="print-card print-sheet rounded-2xl border border-zinc-200 shadow-xs p-8 sm:p-10 space-y-6">
+      <div className="rounded-2xl border border-border/60 bg-muted/30 p-4 sm:p-8 print:border-0 print:bg-transparent print:p-0">
+        <article className="print-card print-sheet mx-auto max-w-[210mm] print:max-w-none rounded-2xl border border-zinc-200 shadow-xs p-8 sm:p-10 space-y-6">
         <header className="border-b-2 border-zinc-900 pb-4 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="size-10 rounded-xl bg-zinc-900 text-white flex items-center justify-center shrink-0">
@@ -221,7 +223,8 @@ export default function ActaDetailPage() {
             <p>Recibe Conforme (Firma)</p>
           </div>
         </footer>
-      </article>
+        </article>
+      </div>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import Link from "next/link";
 import * as XLSX from "xlsx";
 import { toast } from "sonner";
 import {
+  BarChart3,
   Clock,
   CheckCircle2,
   AlertTriangle,
@@ -15,6 +16,7 @@ import {
   ResponsiveContainer,
   BarChart,
   Bar,
+  Cell,
   XAxis,
   YAxis,
   Tooltip,
@@ -78,6 +80,14 @@ interface MetricsData {
     checks: number;
   }[];
 }
+
+const CHART_COLORS = [
+  "var(--color-chart-1)",
+  "var(--color-chart-2)",
+  "var(--color-chart-3)",
+  "var(--color-chart-4)",
+  "var(--color-chart-5)",
+];
 
 function fmtMin(m: number): string {
   if (!m) return "—";
@@ -163,6 +173,7 @@ export default function MetricasPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        icon={BarChart3}
         title="Métricas y Cumplimiento SLA"
         description="Tiempos promedio de respuesta y resolución, equipos con mayor incidencia y disponibilidad crítica."
         actions={
@@ -230,13 +241,13 @@ export default function MetricasPage() {
           </div>
 
           {/* Charts */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <Card>
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+            <Card className="xl:col-span-6">
               <CardHeader>
                 <CardTitle>Tickets por departamento</CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="h-60">
+                <div className="h-64">
                   {data.byDepartment.length === 0 ? (
                     <div className="h-full flex items-center justify-center text-xs text-muted-foreground">
                       Sin tickets en este período
@@ -246,28 +257,30 @@ export default function MetricasPage() {
                       <BarChart
                         data={data.byDepartment}
                         layout="vertical"
-                        margin={{ left: 10 }}
+                        margin={{ left: 10, right: 12 }}
                       >
                         <CartesianGrid
                           strokeDasharray="3 3"
                           stroke="var(--border)"
+                          horizontal={false}
                         />
                         <XAxis
                           type="number"
                           allowDecimals={false}
-                          tick={{ fontSize: 11, fill: "currentColor" }}
-                          axisLine={false}
+                          tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+                          axisLine={{ stroke: "var(--border)" }}
                           tickLine={false}
                         />
                         <YAxis
                           type="category"
                           dataKey="name"
                           width={130}
-                          tick={{ fontSize: 11, fill: "currentColor" }}
+                          tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
                           axisLine={false}
                           tickLine={false}
                         />
                         <Tooltip
+                          cursor={{ fill: "var(--muted)", opacity: 0.35 }}
                           contentStyle={{
                             borderRadius: "8px",
                             border: "1px solid var(--border)",
@@ -281,7 +294,14 @@ export default function MetricasPage() {
                           fill="var(--color-chart-1)"
                           radius={[0, 4, 4, 0]}
                           name="Tickets"
-                        />
+                        >
+                          {data.byDepartment.map((_, idx) => (
+                            <Cell
+                              key={`dept-${idx}`}
+                              fill={CHART_COLORS[idx % CHART_COLORS.length]}
+                            />
+                          ))}
+                        </Bar>
                       </BarChart>
                     </ResponsiveContainer>
                   )}
@@ -289,12 +309,12 @@ export default function MetricasPage() {
               </CardContent>
             </Card>
 
-            <Card>
+            <Card className="xl:col-span-6">
               <CardHeader>
                 <CardTitle>Tickets por categoría de equipo</CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="h-60">
+                <div className="h-64">
                   {data.byCategory.length === 0 ? (
                     <div className="h-full flex items-center justify-center text-xs text-muted-foreground">
                       Sin datos en este período
@@ -309,24 +329,27 @@ export default function MetricasPage() {
                               : getCategoryLabel(c.category),
                           count: c.count,
                         }))}
+                        margin={{ right: 12 }}
                       >
                         <CartesianGrid
                           strokeDasharray="3 3"
                           stroke="var(--border)"
+                          vertical={false}
                         />
                         <XAxis
                           dataKey="name"
-                          tick={{ fontSize: 11, fill: "currentColor" }}
-                          axisLine={false}
+                          tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+                          axisLine={{ stroke: "var(--border)" }}
                           tickLine={false}
                         />
                         <YAxis
                           allowDecimals={false}
-                          tick={{ fontSize: 11, fill: "currentColor" }}
+                          tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
                           axisLine={false}
                           tickLine={false}
                         />
                         <Tooltip
+                          cursor={{ fill: "var(--muted)", opacity: 0.35 }}
                           contentStyle={{
                             borderRadius: "8px",
                             border: "1px solid var(--border)",
@@ -340,7 +363,14 @@ export default function MetricasPage() {
                           fill="var(--color-chart-2)"
                           radius={[4, 4, 0, 0]}
                           name="Tickets"
-                        />
+                        >
+                          {data.byCategory.map((_, idx) => (
+                            <Cell
+                              key={`cat-${idx}`}
+                              fill={CHART_COLORS[idx % CHART_COLORS.length]}
+                            />
+                          ))}
+                        </Bar>
                       </BarChart>
                     </ResponsiveContainer>
                   )}
@@ -350,8 +380,8 @@ export default function MetricasPage() {
           </div>
 
           {/* Detailed Tables */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <Card className="overflow-hidden">
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+            <Card className="overflow-hidden xl:col-span-7">
               <CardHeader>
                 <CardTitle>Tiempos promedio por prioridad</CardTitle>
               </CardHeader>
@@ -385,7 +415,7 @@ export default function MetricasPage() {
               </Table>
             </Card>
 
-            <Card>
+            <Card className="xl:col-span-5">
               <CardHeader>
                 <CardTitle>Top 5 equipos con más fallas</CardTitle>
                 <CardDescription>
@@ -438,7 +468,7 @@ export default function MetricasPage() {
                   No hay equipos marcados como críticos en el monitoreo.
                 </p>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3">
                   {data.criticalUptime.map((c) => (
                     <Link
                       key={c.id}

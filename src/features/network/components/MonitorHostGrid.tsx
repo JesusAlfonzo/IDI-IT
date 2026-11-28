@@ -4,6 +4,7 @@ import React from "react";
 import { Activity, Plus, Play, X } from "lucide-react";
 import { getCategoryLabel } from "@shared/constants";
 import { EmptyState } from "@/components/shared/empty-state";
+import { CardGridSkeleton } from "@/components/shared/loading-skeleton";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -32,9 +33,10 @@ export function MonitorHostGrid({
 }: MonitorHostGridProps) {
   if (loading) {
     return (
-      <Card className="p-10 text-center text-xs text-muted-foreground">
-        Cargando estado de red...
-      </Card>
+      <CardGridSkeleton
+        count={8}
+        className="md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
+      />
     );
   }
 
@@ -55,7 +57,7 @@ export function MonitorHostGrid({
   }
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
       {hosts.map((h) => {
         const isUp = h.hostState === "UP";
         const isDown = h.hostState === "DOWN";
@@ -64,7 +66,7 @@ export function MonitorHostGrid({
           <Card
             key={h.id}
             onClick={() => onSelect(h)}
-            className={`p-4 cursor-pointer transition-colors hover:bg-accent/30 ${
+            className={`card-interactive p-4 cursor-pointer ${
               isDown
                 ? "border-rose-500/40 bg-rose-500/[0.03]"
                 : isSelected

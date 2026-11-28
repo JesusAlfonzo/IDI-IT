@@ -134,6 +134,7 @@ export default function CostosPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        icon={DollarSign}
         title="Resumen Anual de Costos TI"
         description={`Presupuesto y ejecución en USD y ${cur} (licencias, contratos, repuestos, mantenimientos e inversión).`}
         actions={
@@ -180,6 +181,7 @@ export default function CostosPage() {
         <StatCard
           label="Subtotal en Dólares"
           value={`$${data.byType.total.USD.toLocaleString("es-ES")} USD`}
+          tone="info"
         />
         <StatCard
           label={`Subtotal en Moneda Local (${cur})`}
@@ -188,19 +190,25 @@ export default function CostosPage() {
       </div>
 
       {/* Category Breakdown */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
         {[
-          { label: "Licencias", b: data.byType.licenses },
-          { label: "Contratos", b: data.byType.contracts },
-          { label: "Stock / Repuestos", b: data.byType.stock },
-          { label: "Mantenimientos", b: data.byType.maintenances },
-          { label: "Equipos nuevos", b: data.byType.assets },
+          { label: "Licencias", b: data.byType.licenses, color: "var(--color-chart-1)" },
+          { label: "Contratos", b: data.byType.contracts, color: "var(--color-chart-2)" },
+          { label: "Stock / Repuestos", b: data.byType.stock, color: "var(--color-chart-3)" },
+          { label: "Mantenimientos", b: data.byType.maintenances, color: "var(--color-chart-4)" },
+          { label: "Equipos nuevos", b: data.byType.assets, color: "var(--color-chart-5)" },
         ].map((r) => (
-          <Card key={r.label} className="p-4">
-            <span className="text-xs text-muted-foreground block">
-              {r.label}
-            </span>
-            <strong className="text-base font-semibold tabular-nums text-foreground mt-0.5 block">
+          <Card key={r.label} className="card-interactive p-4">
+            <div className="flex items-center gap-2">
+              <span
+                className="size-2 rounded-full shrink-0"
+                style={{ backgroundColor: r.color }}
+              />
+              <span className="text-xs text-muted-foreground truncate">
+                {r.label}
+              </span>
+            </div>
+            <strong className="text-base font-semibold tabular-nums text-foreground mt-1 block">
               ${r.b.USD.toLocaleString("es-ES")}
             </strong>
             {r.b.local > 0 && (
@@ -212,30 +220,31 @@ export default function CostosPage() {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <Card className="lg:col-span-2">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        <Card className="xl:col-span-8">
           <CardHeader>
             <CardTitle>
               Distribución mensual estimada (Equivalente USD)
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="h-60">
+            <div className="h-64 xl:h-72">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={data.monthly}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis
                     dataKey="month"
-                    tick={{ fontSize: 11, fill: "currentColor" }}
+                    tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
                     axisLine={false}
                     tickLine={false}
                   />
                   <YAxis
-                    tick={{ fontSize: 11, fill: "currentColor" }}
+                    tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
                     axisLine={false}
                     tickLine={false}
                   />
                   <Tooltip
+                    cursor={{ fill: "var(--muted)", opacity: 0.35 }}
                     contentStyle={{
                       borderRadius: "8px",
                       border: "1px solid var(--border)",
@@ -256,7 +265,7 @@ export default function CostosPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="xl:col-span-4">
           <CardHeader>
             <CardTitle>Top 5 proveedores por gasto</CardTitle>
           </CardHeader>
@@ -266,16 +275,24 @@ export default function CostosPage() {
                 Sin costos asociados aún.
               </p>
             ) : (
-              data.topSuppliers.map((s) => (
+              data.topSuppliers.map((s, idx) => (
                 <div
                   key={s.name}
-                  className="rounded-lg border border-border bg-muted/25 p-2.5 flex items-center justify-between"
+                  className="rounded-lg border border-border bg-muted/25 p-2.5 flex items-center justify-between gap-2"
                 >
-                  <span className="font-medium text-foreground truncate mr-2">
-                    {s.name}
-                  </span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="size-2 rounded-full shrink-0"
+                      style={{
+                        backgroundColor: `var(--color-chart-${(idx % 4) + 1})`,
+                      }}
+                    />
+                    <span className="font-medium text-foreground truncate">
+                      {s.name}
+                    </span>
+                  </div>
                   <span className="font-semibold tabular-nums text-foreground shrink-0">
-                    ${s.combinedUsd}
+                    ${s.combinedUsd.toLocaleString("es-ES")}
                   </span>
                 </div>
               ))

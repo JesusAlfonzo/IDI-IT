@@ -16,7 +16,10 @@ import {
 import { REPORT_TYPES, formatDateES } from "@shared/constants";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
-import { PageLoadingSkeleton } from "@/components/shared/loading-skeleton";
+import {
+  CardListSkeleton,
+  TableLoadingSkeleton,
+} from "@/components/shared/loading-skeleton";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -72,9 +75,11 @@ function buildShareText(r: ReportRow): string {
 
 function ReportesContent() {
   const searchParams = useSearchParams();
+  const wantsNew =
+    searchParams.get("nuevo") === "1" || searchParams.get("new") === "1";
   const [reports, setReports] = useState<ReportRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showModal, setShowModal] = useState(searchParams.get("nuevo") === "1");
+  const [showModal, setShowModal] = useState(wantsNew);
   const [saving, setSaving] = useState(false);
 
   // Form
@@ -87,6 +92,12 @@ function ReportesContent() {
   const [bodyContent, setBodyContent] = useState("");
   const [recommendations, setRecommendations] = useState("");
   const [includeMetrics, setIncludeMetrics] = useState(true);
+
+  useEffect(() => {
+    if (wantsNew) {
+      setShowModal(true);
+    }
+  }, [wantsNew]);
 
   const loadReports = useCallback(async () => {
     setLoading(true);
@@ -190,6 +201,7 @@ function ReportesContent() {
   return (
     <div className="space-y-6">
       <PageHeader
+        icon={FileText}
         title="Reportes e Informes Ejecutivos"
         description="Redacta informes gerenciales, imprímelos en formato A4/PDF o compártelos por WhatsApp y correo."
         actions={
@@ -225,9 +237,7 @@ function ReportesContent() {
       {/* Reports List */}
       <div className="space-y-2.5">
         {loading ? (
-          <Card className="p-8 text-center text-xs text-muted-foreground">
-            Cargando informes...
-          </Card>
+          <CardListSkeleton count={4} />
         ) : reports.length === 0 ? (
           <EmptyState
             icon={FileText}
@@ -316,6 +326,7 @@ function ReportesContent() {
               <Label>Título del informe *</Label>
               <Input
                 required
+                autoFocus
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Ej: Informe Semanal de Soporte y Estado de Equipos TI"
@@ -426,7 +437,7 @@ function ReportesContent() {
 
 export default function ReportesPage() {
   return (
-    <Suspense fallback={<PageLoadingSkeleton cards={0} />}>
+    <Suspense fallback={<TableLoadingSkeleton columns={5} rows={5} />}>
       <ReportesContent />
     </Suspense>
   );

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Printer } from "lucide-react";
+import { Printer, Activity, Clock, ShieldAlert, Radio } from "lucide-react";
 import { StatusBadge } from "@/components/shared/status-badge";
 import {
   Card,
@@ -79,101 +79,201 @@ export function AssetMonitorTab({
 
   return (
     <TabsContent value="monitor">
-      <Card className="max-w-xl">
-        <CardHeader className="flex-row items-center justify-between space-y-0">
-          <div>
-            <CardTitle>Monitoreo Automático de Red</CardTitle>
-            <CardDescription>
-              Chequeo automático cada minuto por PING, puerto TCP o HTTP
-            </CardDescription>
-          </div>
-          {asset.monitorEnabled && (
-            <StatusBadge
-              tone={
-                asset.hostState === "UP"
-                  ? "success"
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <Card className="xl:col-span-7">
+          <CardHeader className="flex-row items-center justify-between space-y-0">
+            <div>
+              <CardTitle>Monitoreo Automático de Red</CardTitle>
+              <CardDescription>
+                Chequeo automático cada minuto por PING, puerto TCP o HTTP
+              </CardDescription>
+            </div>
+            {asset.monitorEnabled && (
+              <StatusBadge
+                tone={
+                  asset.hostState === "UP"
+                    ? "success"
+                    : asset.hostState === "DOWN"
+                      ? "danger"
+                      : "neutral"
+                }
+                pulse={asset.hostState === "DOWN"}
+              >
+                {asset.hostState === "UP"
+                  ? `En línea (${asset.lastLatencyMs ?? 0} ms)`
                   : asset.hostState === "DOWN"
-                    ? "danger"
-                    : "neutral"
-              }
-              pulse={asset.hostState === "DOWN"}
-            >
-              {asset.hostState === "UP"
-                ? `En línea (${asset.lastLatencyMs ?? 0} ms)`
-                : asset.hostState === "DOWN"
-                  ? "Sin respuesta"
-                  : "Pendiente"}
-            </StatusBadge>
-          )}
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSaveMonitor} className="space-y-4">
-            <div className="flex items-center justify-between rounded-lg border border-border p-3">
-              <div>
-                <Label>Vigilar equipo cada minuto</Label>
-                <p className="text-[11px] text-muted-foreground">
-                  Registra disponibilidad y latencia histórica
-                </p>
-              </div>
-              <Switch checked={monEnabled} onCheckedChange={setMonEnabled} />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>IP o Host en la red</Label>
-                <Input
-                  value={monHost}
-                  onChange={(e) => setMonHost(e.target.value)}
-                  placeholder="Ej: 192.168.1.10"
-                  className="font-mono"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Método</Label>
-                <NativeSelect
-                  value={monMethod}
-                  onChange={(e) =>
-                    setMonMethod(e.target.value as "PING" | "TCP" | "HTTP")
-                  }
-                >
-                  <option value="PING">PING</option>
-                  <option value="TCP">Puerto TCP</option>
-                  <option value="HTTP">HTTP / HTTPS</option>
-                </NativeSelect>
-              </div>
-            </div>
-
-            {monMethod !== "PING" && (
-              <div className="w-40 space-y-1.5">
-                <Label>Puerto</Label>
-                <Input
-                  type="number"
-                  value={monPort}
-                  onChange={(e) => setMonPort(e.target.value)}
-                  placeholder="80, 443, 9100"
-                />
-              </div>
+                    ? "Sin respuesta"
+                    : "Pendiente"}
+              </StatusBadge>
             )}
-
-            <div className="flex items-center justify-between rounded-lg border border-border p-3">
-              <div>
-                <Label>Equipo crítico 24/7</Label>
-                <p className="text-[11px] text-muted-foreground">
-                  Notificación inmediata y ticket automático si cae
-                </p>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleSaveMonitor} className="space-y-4">
+              <div className="flex items-center justify-between rounded-lg border border-border p-3">
+                <div>
+                  <Label>Vigilar equipo cada minuto</Label>
+                  <p className="text-[11px] text-muted-foreground">
+                    Registra disponibilidad y latencia histórica
+                  </p>
+                </div>
+                <Switch checked={monEnabled} onCheckedChange={setMonEnabled} />
               </div>
-              <Switch
-                checked={monCritical}
-                onCheckedChange={setMonCritical}
-              />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label>IP o Host en la red</Label>
+                  <Input
+                    value={monHost}
+                    onChange={(e) => setMonHost(e.target.value)}
+                    placeholder="Ej: 192.168.1.10"
+                    className="font-mono"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Método</Label>
+                  <NativeSelect
+                    value={monMethod}
+                    onChange={(e) =>
+                      setMonMethod(e.target.value as "PING" | "TCP" | "HTTP")
+                    }
+                  >
+                    <option value="PING">PING</option>
+                    <option value="TCP">Puerto TCP</option>
+                    <option value="HTTP">HTTP / HTTPS</option>
+                  </NativeSelect>
+                </div>
+              </div>
+
+              {monMethod !== "PING" && (
+                <div className="w-full sm:w-44 space-y-1.5">
+                  <Label>Puerto</Label>
+                  <Input
+                    type="number"
+                    value={monPort}
+                    onChange={(e) => setMonPort(e.target.value)}
+                    placeholder="80, 443, 9100"
+                  />
+                </div>
+              )}
+
+              <div className="flex items-center justify-between rounded-lg border border-border p-3">
+                <div>
+                  <Label>Equipo crítico 24/7</Label>
+                  <p className="text-[11px] text-muted-foreground">
+                    Notificación inmediata y ticket automático si cae
+                  </p>
+                </div>
+                <Switch
+                  checked={monCritical}
+                  onCheckedChange={setMonCritical}
+                />
+              </div>
+
+              <Button type="submit" disabled={monSaving}>
+                {monSaving ? "Guardando y probando..." : "Guardar y probar ahora"}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+
+        <Card className="xl:col-span-5">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Activity className="size-4 text-muted-foreground" />
+              Estado Operativo y Umbrales
+            </CardTitle>
+            <CardDescription>
+              Diagnóstico en tiempo real, frecuencia de sondeo y guía de protocolos
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4 text-xs">
+            <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Estado actual</span>
+                {asset.monitorEnabled ? (
+                  <StatusBadge
+                    tone={
+                      asset.hostState === "UP"
+                        ? "success"
+                        : asset.hostState === "DOWN"
+                          ? "danger"
+                          : "neutral"
+                    }
+                    pulse={asset.hostState === "DOWN"}
+                  >
+                    {asset.hostState === "UP"
+                      ? `Operativo · ${asset.lastLatencyMs ?? 0} ms`
+                      : asset.hostState === "DOWN"
+                        ? "Fuera de línea (DOWN)"
+                        : "En espera de sondeo"}
+                  </StatusBadge>
+                ) : (
+                  <StatusBadge tone="neutral">Monitoreo inactivo</StatusBadge>
+                )}
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Destino configurado</span>
+                <span className="font-mono font-medium text-foreground">
+                  {monHost.trim() || "Sin host"}
+                  {monMethod !== "PING" && monPort ? `:${monPort}` : ""} ({monMethod})
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Nivel de atención</span>
+                <span className="font-medium text-foreground">
+                  {monCritical ? "Crítico 24/7 (Ticket auto)" : "Estándar"}
+                </span>
+              </div>
             </div>
 
-            <Button type="submit" disabled={monSaving}>
-              {monSaving ? "Guardando y probando..." : "Guardar y probar ahora"}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
+            <div className="space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <Clock className="size-4 text-muted-foreground shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-medium text-foreground">
+                    Intervalo de chequeo (60 s)
+                  </p>
+                  <p className="text-muted-foreground">
+                    Cada minuto se ejecuta una prueba de red registrando latencia en milisegundos y cambios de estado.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-2.5">
+                <ShieldAlert className="size-4 text-muted-foreground shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-medium text-foreground">
+                    Umbrales de alerta e incidencias
+                  </p>
+                  <p className="text-muted-foreground">
+                    Al detectar caída (<span className="font-mono">DOWN</span>) en equipos críticos 24/7, el sistema abre automáticamente un ticket de alta prioridad.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-2.5">
+                <Radio className="size-4 text-muted-foreground shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-medium text-foreground">
+                    Recomendación por protocolo
+                  </p>
+                  <ul className="mt-1 space-y-1 text-muted-foreground">
+                    <li>
+                      <strong className="text-foreground">PING:</strong> Switches, routers, PCs y estaciones de trabajo.
+                    </li>
+                    <li>
+                      <strong className="text-foreground">TCP:</strong> Servicios específicos (<span className="font-mono">9100</span> impresoras, <span className="font-mono">3389</span> RDP, <span className="font-mono">22</span> SSH).
+                    </li>
+                    <li>
+                      <strong className="text-foreground">HTTP/S:</strong> Paneles internos, NVR/cámaras IP y servidores web.
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
     </TabsContent>
   );
 }

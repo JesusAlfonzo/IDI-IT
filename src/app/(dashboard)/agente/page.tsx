@@ -4,6 +4,7 @@ import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
+  Cpu,
   Bot,
   Download,
   RefreshCw,
@@ -16,6 +17,7 @@ import {
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { TableLoadingSkeleton } from "@/components/shared/loading-skeleton";
 import { useConfirm } from "@/components/shared/confirm-dialog";
 import {
   Card,
@@ -115,6 +117,7 @@ export default function AgentePage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        icon={Cpu}
         title="Agente Automático Windows"
         description="Instalador de 1 clic para Windows 10/11: sincroniza CPU, RAM, discos, antivirus, BitLocker y programas instalados cada 4 horas."
         actions={
@@ -206,7 +209,7 @@ export default function AgentePage() {
             </div>
           </div>
         </CardContent>
-        <CardFooter className="justify-between text-xs text-muted-foreground">
+        <CardFooter className="flex-wrap gap-2 justify-between text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
             <KeyRound className="size-3.5" />
             Token activo termina en{" "}
@@ -224,122 +227,122 @@ export default function AgentePage() {
       </Card>
 
       {/* Reporting PCs Table */}
-      <Card className="overflow-hidden">
-        <CardHeader className="border-b border-border py-3.5">
-          <CardTitle>
-            Equipos sincronizados por agente ({agents.length})
-          </CardTitle>
-        </CardHeader>
-        {loading ? (
-          <div className="p-8 text-center text-xs text-muted-foreground">
-            Cargando agentes...
-          </div>
-        ) : agents.length === 0 ? (
-          <EmptyState
-            icon={Bot}
-            title="Aún ninguna PC ha reportado"
-            description="Descarga el instalador del Paso 2 y ejecútalo en cualquier PC Windows de la red."
-            className="border-0 rounded-none"
-          />
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Equipo / Hostname</TableHead>
-                <TableHead>Usuario Windows</TableHead>
-                <TableHead>CPU / RAM</TableHead>
-                <TableHead>Disco libre</TableHead>
-                <TableHead>Antivirus</TableHead>
-                <TableHead>Encendido</TableHead>
-                <TableHead className="text-right">Último reporte</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {agents.map((a) => {
-                const snap = a.agentSnapshot || {};
-                const freePct = snap.minDiskFreePct;
-                return (
-                  <TableRow key={a.id}>
-                    <TableCell>
-                      <Link
-                        href={`/equipos/${a.id}`}
-                        className="font-medium text-foreground hover:underline"
-                      >
-                        {a.name}
-                      </Link>
-                      <p className="text-xs text-muted-foreground font-mono">
-                        {a.assetCode} · {a.hostname || "—"}
-                        {a.specs?.ipAddress ? ` · ${a.specs.ipAddress}` : ""}
-                      </p>
-                    </TableCell>
-                    <TableCell className="font-mono text-xs">
-                      {snap.loggedUser || "Sin sesión"}
-                    </TableCell>
-                    <TableCell className="text-xs">
-                      <span className="block truncate max-w-[180px] text-muted-foreground">
-                        {snap.cpu || a.specs?.cpu || "—"}
-                      </span>
-                      <span className="font-medium">
-                        {snap.ramGb != null ? `${snap.ramGb} GB RAM` : a.specs?.ram}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      {freePct != null ? (
-                        <StatusBadge
-                          dot={false}
-                          tone={
-                            freePct < 10
-                              ? "danger"
-                              : freePct < 20
-                                ? "warning"
-                                : "success"
-                          }
+      {loading ? (
+        <TableLoadingSkeleton columns={7} rows={5} />
+      ) : (
+        <Card className="overflow-hidden">
+          <CardHeader className="border-b border-border py-3.5">
+            <CardTitle>
+              Equipos sincronizados por agente ({agents.length})
+            </CardTitle>
+          </CardHeader>
+          {agents.length === 0 ? (
+            <EmptyState
+              icon={Bot}
+              title="Aún ninguna PC ha reportado"
+              description="Descarga el instalador del Paso 2 y ejecútalo en cualquier PC Windows de la red."
+              className="border-0 rounded-none"
+            />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Equipo / Hostname</TableHead>
+                  <TableHead>Usuario Windows</TableHead>
+                  <TableHead>CPU / RAM</TableHead>
+                  <TableHead>Disco libre</TableHead>
+                  <TableHead>Antivirus</TableHead>
+                  <TableHead>Encendido</TableHead>
+                  <TableHead className="text-right">Último reporte</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {agents.map((a) => {
+                  const snap = a.agentSnapshot || {};
+                  const freePct = snap.minDiskFreePct;
+                  return (
+                    <TableRow key={a.id}>
+                      <TableCell>
+                        <Link
+                          href={`/equipos/${a.id}`}
+                          className="font-medium text-foreground hover:underline"
                         >
-                          <HardDrive className="size-3" />
-                          {Math.round(freePct)}% libre
-                        </StatusBadge>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">—</span>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {snap.avActive === false ? (
-                        <StatusBadge tone="danger" dot={false}>
-                          <ShieldOff className="size-3" />
-                          Apagado
-                        </StatusBadge>
-                      ) : (
-                        <StatusBadge tone="success" dot={false}>
-                          <ShieldCheck className="size-3" />
-                          {snap.avName || "Activo"}
-                        </StatusBadge>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-xs tabular-nums">
-                      {snap.uptimeDays != null ? (
-                        <span
-                          className={
-                            snap.uptimeDays > 15
-                              ? "text-amber-600 dark:text-amber-400 font-semibold"
-                              : "text-muted-foreground"
-                          }
-                        >
-                          {snap.uptimeDays} d
+                          {a.name}
+                        </Link>
+                        <p className="text-xs text-muted-foreground font-mono">
+                          {a.assetCode} · {a.hostname || "—"}
+                          {a.specs?.ipAddress ? ` · ${a.specs.ipAddress}` : ""}
+                        </p>
+                      </TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {snap.loggedUser || "Sin sesión"}
+                      </TableCell>
+                      <TableCell className="text-xs">
+                        <span className="block text-muted-foreground">
+                          {snap.cpu || a.specs?.cpu || "—"}
                         </span>
-                      ) : (
-                        "—"
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right text-xs text-muted-foreground">
-                      {agoES(a.agentLastSeenAt)}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        )}
-      </Card>
+                        <span className="font-medium">
+                          {snap.ramGb != null ? `${snap.ramGb} GB RAM` : a.specs?.ram}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        {freePct != null ? (
+                          <StatusBadge
+                            dot={false}
+                            tone={
+                              freePct < 10
+                                ? "danger"
+                                : freePct < 20
+                                  ? "warning"
+                                  : "success"
+                            }
+                          >
+                            <HardDrive className="size-3" />
+                            {Math.round(freePct)}% libre
+                          </StatusBadge>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {snap.avActive === false ? (
+                          <StatusBadge tone="danger" dot={false}>
+                            <ShieldOff className="size-3" />
+                            Apagado
+                          </StatusBadge>
+                        ) : (
+                          <StatusBadge tone="success" dot={false}>
+                            <ShieldCheck className="size-3" />
+                            {snap.avName || "Activo"}
+                          </StatusBadge>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-xs tabular-nums">
+                        {snap.uptimeDays != null ? (
+                          <span
+                            className={
+                              snap.uptimeDays > 15
+                                ? "text-amber-600 dark:text-amber-400 font-semibold"
+                                : "text-muted-foreground"
+                            }
+                          >
+                            {snap.uptimeDays} d
+                          </span>
+                        ) : (
+                          "—"
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right text-xs text-muted-foreground">
+                        {agoES(a.agentLastSeenAt)}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          )}
+        </Card>
+      )}
     </div>
   );
 }

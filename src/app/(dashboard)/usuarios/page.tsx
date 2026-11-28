@@ -2,10 +2,11 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import { toast } from "sonner";
-import { UserPlus, Database, Zap } from "lucide-react";
+import { UserPlus, Database, Zap, ShieldCheck } from "lucide-react";
 import { ROLE_LABELS, formatDateES } from "@shared/constants";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { TableLoadingSkeleton } from "@/components/shared/loading-skeleton";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,6 +33,7 @@ interface UserRow {
 
 export default function UsuariosPage() {
   const [users, setUsers] = useState<UserRow[]>([]);
+  const [loading, setLoading] = useState(true);
   const [health, setHealth] = useState<{
     postgres: string;
     redis: string;
@@ -43,6 +45,7 @@ export default function UsuariosPage() {
   const [error, setError] = useState("");
 
   const loadData = useCallback(async () => {
+    setLoading(true);
     try {
       const [uRes, hRes] = await Promise.all([
         fetch("/api/users"),
@@ -56,6 +59,8 @@ export default function UsuariosPage() {
       if (h) setHealth(h);
     } catch {
       toast.error("No se pudo verificar el estado de usuarios y servicios.");
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -101,6 +106,7 @@ export default function UsuariosPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        icon={ShieldCheck}
         title="Usuarios y Estado del Sistema"
         description="Administra permisos de acceso (Administrador, Técnico y Jefatura) y verifica PostgreSQL y Redis."
         actions={
@@ -195,53 +201,57 @@ export default function UsuariosPage() {
       </Card>
 
       {/* Users Table */}
-      <Card className="overflow-hidden">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Usuario</TableHead>
-              <TableHead>Rol</TableHead>
-              <TableHead>Estado</TableHead>
-              <TableHead>Creado</TableHead>
-              <TableHead className="text-right">Acción</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {users.map((u) => (
-              <TableRow key={u.id}>
-                <TableCell>
-                  <p className="font-medium text-xs text-foreground">
-                    {u.name}
-                  </p>
-                  <p className="text-xs text-muted-foreground">{u.email}</p>
-                </TableCell>
-                <TableCell>
-                  <Badge variant="secondary">
-                    {ROLE_LABELS[u.role] || u.role}
-                  </Badge>
-                </TableCell>
-                <TableCell>
-                  <StatusBadge tone={u.active ? "success" : "neutral"}>
-                    {u.active ? "Activo" : "Desactivado"}
-                  </StatusBadge>
-                </TableCell>
-                <TableCell className="text-xs text-muted-foreground">
-                  {formatDateES(u.createdAt)}
-                </TableCell>
-                <TableCell className="text-right">
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    onClick={() => toggleActive(u)}
-                  >
-                    {u.active ? "Desactivar" : "Reactivar"}
-                  </Button>
-                </TableCell>
+      {loading ? (
+        <TableLoadingSkeleton columns={5} rows={5} />
+      ) : (
+        <Card className="overflow-hidden">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Usuario</TableHead>
+                <TableHead>Rol</TableHead>
+                <TableHead>Estado</TableHead>
+                <TableHead>Creado</TableHead>
+                <TableHead className="text-right">Acción</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Card>
+            </TableHeader>
+            <TableBody>
+              {users.map((u) => (
+                <TableRow key={u.id}>
+                  <TableCell>
+                    <p className="font-medium text-xs text-foreground">
+                      {u.name}
+                    </p>
+                    <p className="text-xs text-muted-foreground">{u.email}</p>
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant="secondary">
+                      {ROLE_LABELS[u.role] || u.role}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge tone={u.active ? "success" : "neutral"}>
+                      {u.active ? "Activo" : "Desactivado"}
+                    </StatusBadge>
+                  </TableCell>
+                  <TableCell className="text-xs text-muted-foreground">
+                    {formatDateES(u.createdAt)}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => toggleActive(u)}
+                    >
+                      {u.active ? "Desactivar" : "Reactivar"}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Card>
+      )}
     </div>
   );
 }

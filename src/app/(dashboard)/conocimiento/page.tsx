@@ -8,7 +8,10 @@ import { BookOpen, Plus, Search, Pin, ThumbsUp, Paperclip } from "lucide-react";
 import { KB_CATEGORIES } from "@shared/constants";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
-import { PageLoadingSkeleton } from "@/components/shared/loading-skeleton";
+import {
+  CardGridSkeleton,
+  PageLoadingSkeleton,
+} from "@/components/shared/loading-skeleton";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,7 +51,9 @@ function ConocimientoContent() {
   const [category, setCategory] = useState("ALL");
   const [loading, setLoading] = useState(true);
 
-  const [showCreate, setShowCreate] = useState(searchParams.get("nuevo") === "1");
+  const wantCreate =
+    searchParams.get("nuevo") === "1" || searchParams.get("new") === "1";
+  const [showCreate, setShowCreate] = useState(wantCreate);
   const [title, setTitle] = useState(searchParams.get("title") || "");
   const [catForm, setCatForm] = useState<string>(KB_CATEGORIES[0]);
   const [tagsText, setTagsText] = useState("");
@@ -56,6 +61,10 @@ function ConocimientoContent() {
   const [solution, setSolution] = useState(searchParams.get("solution") || "");
   const [pinned, setPinned] = useState(false);
   const sourceTicketId = searchParams.get("ticketId");
+
+  useEffect(() => {
+    if (wantCreate) setShowCreate(true);
+  }, [wantCreate]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -106,6 +115,7 @@ function ConocimientoContent() {
   return (
     <div className="space-y-6">
       <PageHeader
+        icon={BookOpen}
         title="Base de Conocimiento"
         description="Procedimientos paso a paso para incidencias recurrentes. Sugiere soluciones automáticamente al crear tickets."
         actions={
@@ -150,9 +160,10 @@ function ConocimientoContent() {
 
       {/* Articles Grid */}
       {loading ? (
-        <Card className="p-10 text-center text-xs text-muted-foreground">
-          Cargando guías...
-        </Card>
+        <CardGridSkeleton
+          count={8}
+          className="sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
+        />
       ) : articles.length === 0 ? (
         <EmptyState
           icon={BookOpen}
@@ -166,10 +177,10 @@ function ConocimientoContent() {
           }
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4">
           {articles.map((a) => (
             <Link key={a.id} href={`/conocimiento/${a.id}`}>
-              <Card className="h-full p-5 hover:bg-accent/30 transition-colors justify-between gap-4">
+              <Card className="card-interactive h-full p-5 justify-between gap-4">
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <Badge variant="secondary">{a.category}</Badge>

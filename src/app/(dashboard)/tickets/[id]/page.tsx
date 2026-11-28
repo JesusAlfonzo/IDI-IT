@@ -12,6 +12,7 @@ import {
   Monitor,
   AlertTriangle,
   BookOpen,
+  LifeBuoy,
 } from "lucide-react";
 import { TICKET_PRIORITIES, TICKET_STATUSES } from "@shared/constants";
 import { PageHeader } from "@/components/shared/page-header";
@@ -165,6 +166,7 @@ export default function TicketDetailPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        icon={LifeBuoy}
         backHref="/tickets"
         backLabel="Volver a tickets"
         title={ticket.title}
@@ -204,61 +206,29 @@ export default function TicketDetailPage() {
         }
       />
 
-      {/* SLA Progress Bar */}
-      <Card className="p-4 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span className="flex items-center gap-1.5 font-medium text-foreground">
-            <Clock className="size-3.5 text-muted-foreground" />
-            Progreso de SLA ({ticket.sla.percentUsed}%)
-          </span>
-          <div className="flex flex-wrap gap-4">
-            <span>
-              1ra respuesta:{" "}
-              <strong className="text-foreground">
-                {ticket.firstResponseAt
-                  ? new Date(ticket.firstResponseAt).toLocaleString("es-ES")
-                  : ticket.responseDueAt
-                    ? `Plazo ${new Date(ticket.responseDueAt).toLocaleString("es-ES")}`
-                    : "—"}
-              </strong>
-            </span>
-            <span>
-              Plazo resolución:{" "}
-              <strong className="text-foreground">
-                {ticket.resolutionDueAt
-                  ? new Date(ticket.resolutionDueAt).toLocaleString("es-ES")
-                  : "—"}
-              </strong>
-            </span>
-          </div>
-        </div>
-        <Progress
-          value={ticket.sla.percentUsed}
-          indicatorClassName={barColor}
-        />
-      </Card>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left Column */}
-        <div className="lg:col-span-2 space-y-4">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        {/* Left Column: Description & Conversation */}
+        <div className="xl:col-span-8 space-y-6">
           <Card>
             <CardHeader>
               <CardTitle>Descripción del problema</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3">
-              <p className="text-sm text-foreground/90 whitespace-pre-line">
+            <CardContent className="space-y-4">
+              <p className="text-sm text-foreground/90 whitespace-pre-line leading-relaxed">
                 {ticket.description}
               </p>
               {ticket.asset && (
                 <div className="pt-3 border-t border-border">
                   <Link
                     href={`/equipos/${ticket.asset.id}`}
-                    className="inline-flex items-center gap-2 text-xs font-medium text-foreground hover:underline"
+                    className="inline-flex items-center gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium text-foreground hover:bg-muted/60 transition-colors"
                   >
-                    <Monitor className="size-3.5 text-muted-foreground" />
-                    Equipo afectado:{" "}
-                    <span className="font-mono">{ticket.asset.assetCode}</span> —{" "}
-                    {ticket.asset.name}
+                    <Monitor className="size-4 text-muted-foreground" />
+                    <span>
+                      Equipo afectado:{" "}
+                      <span className="font-mono font-semibold">{ticket.asset.assetCode}</span> —{" "}
+                      {ticket.asset.name}
+                    </span>
                   </Link>
                 </div>
               )}
@@ -273,36 +243,42 @@ export default function TicketDetailPage() {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="space-y-2.5">
-                {ticket.events.map((ev) => (
-                  <div
-                    key={ev.id}
-                    className={`rounded-lg border p-3 text-xs ${
-                      ev.type === "SLA_BREACH"
-                        ? "border-rose-500/30 bg-rose-500/10"
-                        : ev.type === "SLA_WARNING"
-                          ? "border-amber-500/30 bg-amber-500/10"
-                          : "border-border bg-muted/25"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between text-muted-foreground mb-1">
-                      <strong className="text-foreground">
-                        {ev.userName || "Sistema"}
-                      </strong>
-                      <span>
-                        {new Date(ev.createdAt).toLocaleString("es-ES")}
-                      </span>
+              {ticket.events.length === 0 ? (
+                <p className="text-xs text-muted-foreground py-3">
+                  Aún no hay comentarios ni eventos registrados en este ticket.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {ticket.events.map((ev) => (
+                    <div
+                      key={ev.id}
+                      className={`rounded-lg border p-3 text-xs ${
+                        ev.type === "SLA_BREACH"
+                          ? "border-rose-500/30 bg-rose-500/10"
+                          : ev.type === "SLA_WARNING"
+                            ? "border-amber-500/30 bg-amber-500/10"
+                            : "border-border bg-muted/25"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-muted-foreground mb-1">
+                        <strong className="text-foreground">
+                          {ev.userName || "Sistema"}
+                        </strong>
+                        <span>
+                          {new Date(ev.createdAt).toLocaleString("es-ES")}
+                        </span>
+                      </div>
+                      <p className="text-foreground/90 whitespace-pre-line">
+                        {ev.message}
+                      </p>
                     </div>
-                    <p className="text-foreground/90 whitespace-pre-line">
-                      {ev.message}
-                    </p>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
 
               <form
                 onSubmit={handleAddComment}
-                className="pt-3 border-t border-border flex gap-2"
+                className="pt-3 border-t border-border flex flex-col sm:flex-row gap-2"
               >
                 <Input
                   value={comment}
@@ -310,7 +286,7 @@ export default function TicketDetailPage() {
                   placeholder="Escribe una nota de seguimiento o diagnóstico..."
                   className="flex-1"
                 />
-                <Button type="submit" size="sm">
+                <Button type="submit" size="sm" className="shrink-0">
                   <Send className="size-3.5" />
                   Comentar
                 </Button>
@@ -319,8 +295,61 @@ export default function TicketDetailPage() {
           </Card>
         </div>
 
-        {/* Right Column */}
-        <div className="space-y-4">
+        {/* Right Column: Sticky Metadata, SLA & KB Sidebar */}
+        <div className="xl:col-span-4 xl:sticky xl:top-20 space-y-4">
+          <Card className="p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                <Clock className="size-3.5 text-muted-foreground" />
+                Cumplimiento SLA ({ticket.sla.percentUsed}%)
+              </span>
+              <StatusBadge tone={slaTone} pulse={ticket.sla.state === "VENCIDO"}>
+                {ticket.sla.label}
+              </StatusBadge>
+            </div>
+            <Progress
+              value={ticket.sla.percentUsed}
+              indicatorClassName={barColor}
+            />
+            <div className="grid grid-cols-1 gap-1.5 pt-1 text-xs text-muted-foreground">
+              <div className="flex items-center justify-between gap-2">
+                <span>1ra respuesta:</span>
+                <strong className="text-foreground text-right">
+                  {ticket.firstResponseAt
+                    ? new Date(ticket.firstResponseAt).toLocaleString("es-ES")
+                    : ticket.responseDueAt
+                      ? `Plazo ${new Date(ticket.responseDueAt).toLocaleString("es-ES")}`
+                      : "—"}
+                </strong>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span>Plazo resolución:</span>
+                <strong className="text-foreground text-right">
+                  {ticket.resolutionDueAt
+                    ? new Date(ticket.resolutionDueAt).toLocaleString("es-ES")
+                    : "—"}
+                </strong>
+              </div>
+              {ticket.assignedTo && (
+                <div className="flex items-center justify-between gap-2">
+                  <span>Asignado a:</span>
+                  <strong className="text-foreground text-right">
+                    {ticket.assignedTo.name}
+                  </strong>
+                </div>
+              )}
+            </div>
+          </Card>
+
+          {ticket.sla.state === "VENCIDO" && (
+            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-700 dark:text-rose-400 flex gap-2">
+              <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+              <p>
+                Este ticket superó su tiempo objetivo de SLA. Prioriza su atención y documenta la solución.
+              </p>
+            </div>
+          )}
+
           <Card>
             <CardHeader>
               <CardTitle>Gestión del ticket</CardTitle>
@@ -478,15 +507,6 @@ export default function TicketDetailPage() {
               </div>
             </CardContent>
           </Card>
-
-          {ticket.sla.state === "VENCIDO" && (
-            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-700 dark:text-rose-400 flex gap-2">
-              <AlertTriangle className="size-4 shrink-0 mt-0.5" />
-              <p>
-                Este ticket superó su tiempo objetivo de SLA. Prioriza su atención y documenta la solución.
-              </p>
-            </div>
-          )}
         </div>
       </div>
     </div>

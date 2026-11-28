@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { Bell, Moon } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -12,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Badge } from "@/components/ui/badge";
 import type {
   QuietHoursConfig,
   SaveSettingsHandler,
@@ -113,43 +115,81 @@ export function NotificationEventsTab({
   saving,
   onSave,
 }: NotificationEventsTabProps) {
-  return (
-    <Card className="max-w-2xl">
-      <CardHeader>
-        <CardTitle>Eventos que disparan notificaciones</CardTitle>
-        <CardDescription>
-          Elige qué situaciones deben avisarte automáticamente
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        <div className="divide-y divide-border rounded-lg border border-border">
-          {Object.entries(EVENT_LABELS).map(([key, meta]) => (
-            <div
-              key={key}
-              className="flex items-center justify-between gap-4 p-3"
-            >
-              <div>
-                <p className="text-xs font-medium text-foreground">
-                  {meta.label}
-                </p>
-                <p className="text-[11px] text-muted-foreground">{meta.desc}</p>
-              </div>
-              <Switch
-                checked={Boolean(notifyEvents[key])}
-                onCheckedChange={(v) =>
-                  onNotifyEventsChange({ ...notifyEvents, [key]: v })
-                }
-              />
-            </div>
-          ))}
-        </div>
+  const entries = Object.entries(EVENT_LABELS);
+  const enabledCount = entries.filter(([key]) => Boolean(notifyEvents[key])).length;
 
-        <div className="border-t border-border pt-5 space-y-3">
-          <div className="flex items-center justify-between">
+  return (
+    <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+      <Card className="xl:col-span-8">
+        <CardHeader className="flex-row items-start justify-between gap-3 space-y-0">
+          <div className="space-y-1">
+            <CardTitle className="flex items-center gap-2">
+              <Bell className="size-4 text-muted-foreground" />
+              Eventos que disparan notificaciones
+            </CardTitle>
+            <CardDescription>
+              Elige qué situaciones operativas deben avisarte automáticamente por tus canales activos
+            </CardDescription>
+          </div>
+          <Badge variant="secondary" className="tabular-nums shrink-0">
+            {enabledCount} de {entries.length} activos
+          </Badge>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {entries.map(([key, meta]) => (
+              <div
+                key={key}
+                className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/15 p-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-foreground">
+                    {meta.label}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {meta.desc}
+                  </p>
+                </div>
+                <Switch
+                  checked={Boolean(notifyEvents[key])}
+                  onCheckedChange={(v) =>
+                    onNotifyEventsChange({ ...notifyEvents, [key]: v })
+                  }
+                />
+              </div>
+            ))}
+          </div>
+
+          <Button
+            disabled={saving}
+            onClick={() =>
+              onSave(
+                { notifyEvents, quietHours },
+                "Preferencias de alertas guardadas."
+              )
+            }
+          >
+            Guardar preferencias
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Card className="xl:col-span-4 xl:sticky xl:top-20">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <Moon className="size-4 text-muted-foreground" />
+            Horario de silencio nocturno
+          </CardTitle>
+          <CardDescription>
+            Filtra notificaciones no urgentes durante las horas de descanso
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 p-3">
             <div>
-              <Label>Horario de silencio nocturno</Label>
-              <p className="text-xs text-muted-foreground">
-                Durante la noche solo pasan alertas de prioridad CRÍTICA
+              <Label>Activar silencio nocturno</Label>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Durante la noche solo pasan alertas CRÍTICAS
               </p>
             </div>
             <Switch
@@ -159,51 +199,47 @@ export function NotificationEventsTab({
               }
             />
           </div>
-          <div className="flex items-center gap-2 text-xs">
-            <span>Desde las</span>
-            <Input
-              type="number"
-              min={0}
-              max={23}
-              value={quietHours.startHour}
-              onChange={(e) =>
-                onQuietHoursChange({
-                  ...quietHours,
-                  startHour: Number(e.target.value),
-                })
-              }
-              className="w-20"
-            />
-            <span>:00 hasta las</span>
-            <Input
-              type="number"
-              min={0}
-              max={23}
-              value={quietHours.endHour}
-              onChange={(e) =>
-                onQuietHoursChange({
-                  ...quietHours,
-                  endHour: Number(e.target.value),
-                })
-              }
-              className="w-20"
-            />
-            <span>:00</span>
-          </div>
-        </div>
 
-        <Button
-          disabled={saving}
-          onClick={() =>
-            onSave(
-              { notifyEvents, quietHours },
-              "Preferencias de alertas guardadas."
-            )
-          }
-        >
-          Guardar preferencias
-        </Button>
-      </CardContent>
-    </Card>
+          <div className="space-y-2">
+            <Label className="text-xs">Ventana horaria (24 h)</Label>
+            <div className="flex items-center gap-2 text-xs">
+              <span>Desde</span>
+              <Input
+                type="number"
+                min={0}
+                max={23}
+                value={quietHours.startHour}
+                onChange={(e) =>
+                  onQuietHoursChange({
+                    ...quietHours,
+                    startHour: Number(e.target.value),
+                  })
+                }
+                className="w-20"
+              />
+              <span>:00 hasta</span>
+              <Input
+                type="number"
+                min={0}
+                max={23}
+                value={quietHours.endHour}
+                onChange={(e) =>
+                  onQuietHoursChange({
+                    ...quietHours,
+                    endHour: Number(e.target.value),
+                  })
+                }
+                className="w-20"
+              />
+              <span>:00</span>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-border bg-muted/40 p-3.5 text-xs text-muted-foreground leading-relaxed">
+            Los tickets de prioridad <strong className="text-foreground">CRÍTICA</strong>, caídas de infraestructura clave y fallos de respaldo omiten el silencio nocturno para garantizar continuidad operativa.
+          </div>
+        </CardContent>
+      </Card>
+    </div>
   );
 }

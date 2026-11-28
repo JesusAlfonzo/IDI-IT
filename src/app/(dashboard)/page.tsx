@@ -3,33 +3,42 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Monitor,
-  CheckCircle2,
-  Wrench,
-  AlertTriangle,
-  LifeBuoy,
-  FileText,
-  Plus,
-  Database,
-  Zap,
-  CalendarClock,
-  ShieldAlert,
   Activity,
-  DollarSign,
+  AlertTriangle,
   ArrowUpRight,
+  BookOpen,
+  Bot,
+  CalendarClock,
+  CheckCircle2,
+  Database,
+  DollarSign,
+  FileText,
+  LayoutDashboard,
+  LifeBuoy,
+  Monitor,
+  Plus,
+  ShieldAlert,
+  Wrench,
+  Zap,
 } from "lucide-react";
 import {
-  ResponsiveContainer,
-  BarChart,
   Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
   XAxis,
   YAxis,
-  Tooltip,
-  PieChart,
-  Pie,
-  Cell,
 } from "recharts";
-import { getCategoryLabel, getStatusMeta, formatDateES } from "@shared/constants";
+import {
+  TICKET_PRIORITIES,
+  formatDateES,
+  getCategoryLabel,
+  getStatusMeta,
+} from "@shared/constants";
 import { apiFetch, getErrorMessage } from "@/lib/api-client";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatCard } from "@/components/shared/stat-card";
@@ -67,6 +76,8 @@ interface DashboardData {
     annualCombinedUsd?: number;
     annualLocalBs?: number;
     localCurrency?: string;
+    agentActiveCount?: number;
+    kbCount?: number;
   };
   byCategory: { category: string; count: number }[];
   byStatus: { status: string; count: number }[];
@@ -91,7 +102,27 @@ interface DashboardData {
       priority: string;
       reporterName: string;
     }[];
+    downAssets?: {
+      id: number;
+      assetCode: string;
+      name: string;
+      monitorHost: string | null;
+      isCritical: boolean;
+    }[];
   };
+  recentTickets?: {
+    id: number;
+    ticketCode: string;
+    title: string;
+    priority: string;
+    status: string;
+    createdAt: string;
+    asset: { id: number; assetCode: string; name: string } | null;
+    sla?: {
+      state: string;
+      label: string;
+    };
+  }[];
   infrastructure: {
     postgres: string;
     redis: string;
@@ -99,7 +130,13 @@ interface DashboardData {
   cached?: boolean;
 }
 
-const PIE_COLORS = ["#10b981", "#f59e0b", "#0ea5e9", "#f43f5e", "#71717a"];
+const PIE_COLORS = [
+  "var(--color-chart-2)",
+  "var(--color-chart-3)",
+  "var(--color-chart-1)",
+  "#f43f5e",
+  "#71717a",
+];
 
 export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
@@ -152,12 +189,17 @@ export default function DashboardPage() {
     data.alerts.criticalTickets.length;
 
   const downCount = data.kpis.downAssets || 0;
+  const opRate =
+    data.kpis.totalAssets > 0
+      ? Math.round((data.kpis.operationalAssets / data.kpis.totalAssets) * 100)
+      : 100;
 
   return (
     <div className="space-y-6">
       <PageHeader
+        icon={LayoutDashboard}
         title="Panel General"
-        description="Estado operativo en tiempo real de infraestructura, soporte, recursos y alertas TI."
+        description="Estado operativo en tiempo real de infraestructura, mesa de ayuda, inventario y presupuesto TI."
         actions={
           <>
             <StatusBadge
@@ -190,18 +232,18 @@ export default function DashboardPage() {
       />
 
       {/* Primary KPI Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <StatCard
-          label="Total de Equipos"
+          label="Parque Tecnológico"
           value={data.kpis.totalAssets}
-          subtext={`${data.kpis.storageAssets} disponibles en almacén`}
+          subtext={`${data.kpis.storageAssets} en almacén · ${data.kpis.agentActiveCount ?? 0} con agente`}
           icon={Monitor}
           href="/equipos"
         />
         <StatCard
-          label="Equipos Operativos"
-          value={data.kpis.operationalAssets}
-          subtext={`${data.kpis.maintenanceAssets} en mant. · ${data.kpis.damagedAssets} dañados`}
+          label="Disponibilidad Operativa"
+          value={`${opRate}%`}
+          subtext={`${data.kpis.operationalAssets} operativos · ${data.kpis.maintenanceAssets} mant. · ${data.kpis.damagedAssets} dañados`}
           icon={CheckCircle2}
           tone="success"
           href="/equipos"
@@ -211,28 +253,28 @@ export default function DashboardPage() {
           value={data.kpis.openTickets}
           subtext={`${data.kpis.slaOverdue || 0} vencidos · ${data.kpis.slaAtRisk || 0} en riesgo`}
           icon={LifeBuoy}
-          tone={(data.kpis.slaOverdue || 0) > 0 ? "danger" : "default"}
+          tone={(data.kpis.slaOverdue || 0) > 0 ? "danger" : "info"}
           href="/tickets"
         />
         <StatCard
-          label="Red en Vivo"
+          label="Monitoreo en Vivo"
           value={
             downCount > 0
               ? `${downCount} caído(s)`
               : `${data.kpis.monitoredAssets || 0} en línea`
           }
-          subtext={`SLA mensual: ${data.kpis.slaComplianceMonth ?? 100}%`}
+          subtext={`Cumplimiento SLA mensual: ${data.kpis.slaComplianceMonth ?? 100}%`}
           icon={Activity}
           tone={downCount > 0 ? "danger" : "success"}
           href="/monitoreo"
         />
       </div>
 
-      {/* Secondary Strip: Operations & Finance */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* Secondary Strip: Operations, Agents, KB & Finance (6 cols on widescreen) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
         <Link
           href="/mantenimientos"
-          className="group rounded-xl border border-border bg-card p-3.5 hover:bg-accent/40 transition-colors flex items-center justify-between"
+          className="card-interactive group rounded-xl border border-border bg-card p-3.5 flex items-center justify-between"
         >
           <div>
             <p className="text-xs text-muted-foreground">Mantenimientos hoy</p>
@@ -240,12 +282,12 @@ export default function DashboardPage() {
               {data.kpis.todayMaintenances || 0}
             </p>
           </div>
-          <Wrench className="size-4 text-muted-foreground group-hover:text-foreground transition-colors" />
+          <Wrench className="size-4 text-muted-foreground group-hover:text-primary transition-colors" />
         </Link>
 
         <Link
           href="/renovaciones"
-          className="group rounded-xl border border-border bg-card p-3.5 hover:bg-accent/40 transition-colors flex items-center justify-between"
+          className="card-interactive group rounded-xl border border-border bg-card p-3.5 flex items-center justify-between"
         >
           <div>
             <p className="text-xs text-muted-foreground">Renovaciones ≤ 30d</p>
@@ -253,12 +295,12 @@ export default function DashboardPage() {
               {data.kpis.renewals30d || 0}
             </p>
           </div>
-          <CalendarClock className="size-4 text-muted-foreground group-hover:text-foreground transition-colors" />
+          <CalendarClock className="size-4 text-muted-foreground group-hover:text-primary transition-colors" />
         </Link>
 
         <Link
           href="/stock"
-          className="group rounded-xl border border-border bg-card p-3.5 hover:bg-accent/40 transition-colors flex items-center justify-between"
+          className="card-interactive group rounded-xl border border-border bg-card p-3.5 flex items-center justify-between"
         >
           <div>
             <p className="text-xs text-muted-foreground">Stock bajo mínimo</p>
@@ -270,23 +312,222 @@ export default function DashboardPage() {
             className={
               (data.kpis.lowStockCount || 0) > 0
                 ? "size-4 text-amber-500"
-                : "size-4 text-muted-foreground"
+                : "size-4 text-muted-foreground group-hover:text-primary transition-colors"
             }
           />
         </Link>
 
         <Link
-          href="/costos"
-          className="group rounded-xl border border-border bg-card p-3.5 hover:bg-accent/40 transition-colors flex items-center justify-between"
+          href="/agente"
+          className="card-interactive group rounded-xl border border-border bg-card p-3.5 flex items-center justify-between"
         >
           <div>
-            <p className="text-xs text-muted-foreground">Presupuesto TI anual</p>
+            <p className="text-xs text-muted-foreground">Agentes Windows</p>
             <p className="text-lg font-semibold tabular-nums mt-0.5">
+              {data.kpis.agentActiveCount ?? 0}
+            </p>
+          </div>
+          <Bot className="size-4 text-muted-foreground group-hover:text-primary transition-colors" />
+        </Link>
+
+        <Link
+          href="/conocimiento"
+          className="card-interactive group rounded-xl border border-border bg-card p-3.5 flex items-center justify-between"
+        >
+          <div>
+            <p className="text-xs text-muted-foreground">Guías de Soporte</p>
+            <p className="text-lg font-semibold tabular-nums mt-0.5">
+              {data.kpis.kbCount ?? 0}
+            </p>
+          </div>
+          <BookOpen className="size-4 text-muted-foreground group-hover:text-primary transition-colors" />
+        </Link>
+
+        <Link
+          href="/costos"
+          className="card-interactive group rounded-xl border border-border bg-card p-3.5 flex items-center justify-between"
+        >
+          <div className="min-w-0">
+            <p className="text-xs text-muted-foreground truncate">Presupuesto anual</p>
+            <p className="text-lg font-semibold tabular-nums mt-0.5 truncate">
               ${(data.kpis.annualCombinedUsd ?? 0).toLocaleString("es-ES")}
             </p>
           </div>
-          <DollarSign className="size-4 text-emerald-500" />
+          <DollarSign className="size-4 text-emerald-500 shrink-0" />
         </Link>
+      </div>
+
+      {/* Widescreen Analytics + Recent Activity Grid */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        <Card className="xl:col-span-5">
+          <CardHeader className="pb-2">
+            <CardTitle>Equipos por Categoría</CardTitle>
+            <CardDescription>
+              Distribución actual del parque tecnológico registrado
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="h-72">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={categoryChartData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--color-border)" />
+                  <XAxis
+                    dataKey="name"
+                    tick={{ fontSize: 11, fill: "var(--color-muted-foreground)" }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tick={{ fontSize: 11, fill: "var(--color-muted-foreground)" }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    cursor={{ fill: "var(--color-muted)", opacity: 0.45 }}
+                    contentStyle={{
+                      borderRadius: "10px",
+                      border: "1px solid var(--border)",
+                      backgroundColor: "var(--popover)",
+                      color: "var(--popover-foreground)",
+                      fontSize: "12px",
+                    }}
+                  />
+                  <Bar
+                    dataKey="cantidad"
+                    fill="var(--color-chart-1)"
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={48}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="xl:col-span-3">
+          <CardHeader className="pb-2">
+            <CardTitle>Estado del Inventario</CardTitle>
+            <CardDescription>
+              Proporción operativa actual
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="h-52 flex items-center justify-center">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={statusChartData}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={48}
+                    outerRadius={76}
+                    paddingAngle={3}
+                  >
+                    {statusChartData.map((_, idx) => (
+                      <Cell
+                        key={idx}
+                        fill={PIE_COLORS[idx % PIE_COLORS.length]}
+                      />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    contentStyle={{
+                      borderRadius: "10px",
+                      border: "1px solid var(--border)",
+                      backgroundColor: "var(--popover)",
+                      color: "var(--popover-foreground)",
+                      fontSize: "12px",
+                    }}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 text-xs">
+              {statusChartData.map((s, idx) => (
+                <div
+                  key={s.name}
+                  className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1"
+                >
+                  <span className="flex items-center gap-1.5 truncate text-muted-foreground">
+                    <span
+                      className="size-2 rounded-full shrink-0"
+                      style={{ backgroundColor: PIE_COLORS[idx % PIE_COLORS.length] }}
+                    />
+                    <span className="truncate">{s.name}</span>
+                  </span>
+                  <span className="font-mono font-semibold tabular-nums">
+                    {s.value}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="xl:col-span-4 flex flex-col">
+          <CardHeader className="pb-3 flex-row items-center justify-between space-y-0">
+            <div>
+              <CardTitle>Tickets Recientes</CardTitle>
+              <CardDescription>Últimas solicitudes en mesa de ayuda</CardDescription>
+            </div>
+            <Button variant="ghost" size="xs" asChild>
+              <Link href="/tickets">
+                Ver todos
+                <ArrowUpRight className="size-3" />
+              </Link>
+            </Button>
+          </CardHeader>
+          <CardContent className="flex-1">
+            {!data.recentTickets || data.recentTickets.length === 0 ? (
+              <p className="text-xs text-muted-foreground py-8 text-center">
+                No hay tickets registrados recientemente.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {data.recentTickets.map((t) => {
+                  const prMeta = TICKET_PRIORITIES.find((p) => p.value === t.priority);
+                  return (
+                    <li key={t.id}>
+                      <Link
+                        href={`/tickets/${t.id}`}
+                        className="group block rounded-xl border border-border/80 bg-muted/25 hover:bg-muted/60 hover:border-primary/25 p-2.5 text-xs transition-colors"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-foreground group-hover:text-primary transition-colors truncate">
+                            <span className="font-mono text-muted-foreground mr-1.5">
+                              {t.ticketCode}
+                            </span>
+                            {t.title}
+                          </span>
+                          {prMeta && (
+                            <span
+                              className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-medium shrink-0 ${prMeta.color}`}
+                            >
+                              {prMeta.label}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground mt-1">
+                          <span className="truncate">
+                            {t.asset
+                              ? `${t.asset.assetCode} · ${t.asset.name}`
+                              : "Incidencia general"}
+                          </span>
+                          <span className="shrink-0 font-mono">
+                            {formatDateES(t.createdAt)}
+                          </span>
+                        </div>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
       </div>
 
       {/* Actionable Alerts Grid */}
@@ -294,7 +535,9 @@ export default function DashboardPage() {
         <Card>
           <CardHeader className="pb-3 flex-row items-center justify-between space-y-0">
             <div className="flex items-center gap-2">
-              <Wrench className="size-4 text-amber-500" />
+              <div className="size-7 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500">
+                <Wrench className="size-3.5" />
+              </div>
               <CardTitle>Mantenimientos (15d)</CardTitle>
             </div>
             <Badge variant="outline" className="tabular-nums">
@@ -316,7 +559,7 @@ export default function DashboardPage() {
                     <div className="flex items-center justify-between gap-2">
                       <Link
                         href={`/equipos/${m.asset.id}`}
-                        className="font-medium text-foreground hover:underline truncate"
+                        className="font-medium text-foreground hover:text-primary transition-colors truncate"
                       >
                         <span className="font-mono text-muted-foreground mr-1.5">
                           {m.asset.assetCode}
@@ -340,7 +583,9 @@ export default function DashboardPage() {
         <Card>
           <CardHeader className="pb-3 flex-row items-center justify-between space-y-0">
             <div className="flex items-center gap-2">
-              <CalendarClock className="size-4 text-sky-500" />
+              <div className="size-7 rounded-lg bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-500">
+                <CalendarClock className="size-3.5" />
+              </div>
               <CardTitle>Garantías por Vencer</CardTitle>
             </div>
             <Badge variant="outline" className="tabular-nums">
@@ -361,7 +606,7 @@ export default function DashboardPage() {
                   >
                     <Link
                       href={`/equipos/${a.id}`}
-                      className="font-medium text-foreground hover:underline truncate"
+                      className="font-medium text-foreground hover:text-primary transition-colors truncate"
                     >
                       <span className="font-mono text-muted-foreground mr-1.5">
                         {a.assetCode}
@@ -381,7 +626,9 @@ export default function DashboardPage() {
         <Card>
           <CardHeader className="pb-3 flex-row items-center justify-between space-y-0">
             <div className="flex items-center gap-2">
-              <ShieldAlert className="size-4 text-rose-500" />
+              <div className="size-7 rounded-lg bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-500">
+                <ShieldAlert className="size-3.5" />
+              </div>
               <CardTitle>Incidencias Críticas</CardTitle>
             </div>
             <Badge variant="outline" className="tabular-nums">
@@ -405,7 +652,7 @@ export default function DashboardPage() {
                     <div className="flex items-center justify-between gap-2">
                       <Link
                         href={`/tickets/${t.id}`}
-                        className="font-medium text-foreground hover:underline truncate flex items-center gap-1"
+                        className="font-medium text-foreground hover:text-primary transition-colors truncate flex items-center gap-1"
                       >
                         <span className="font-mono text-muted-foreground">
                           {t.ticketCode}
@@ -424,96 +671,6 @@ export default function DashboardPage() {
                 ))}
               </ul>
             )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card>
-          <CardHeader>
-            <CardTitle>Equipos por Categoría</CardTitle>
-            <CardDescription>
-              Distribución actual del parque tecnológico registrado
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={categoryChartData}>
-                  <XAxis
-                    dataKey="name"
-                    tick={{ fontSize: 11, fill: "currentColor" }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    tick={{ fontSize: 11, fill: "currentColor" }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      borderRadius: "8px",
-                      border: "1px solid var(--border)",
-                      backgroundColor: "var(--popover)",
-                      color: "var(--popover-foreground)",
-                      fontSize: "12px",
-                    }}
-                  />
-                  <Bar
-                    dataKey="cantidad"
-                    fill="var(--color-chart-1)"
-                    radius={[5, 5, 0, 0]}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Estado del Inventario</CardTitle>
-            <CardDescription>
-              Proporción de equipos operativos, en almacén o mantenimiento
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="h-64 flex items-center justify-center">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={statusChartData}
-                    dataKey="value"
-                    nameKey="name"
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={52}
-                    outerRadius={82}
-                    paddingAngle={2}
-                    label={({ name, value }) => `${name}: ${value}`}
-                  >
-                    {statusChartData.map((_, idx) => (
-                      <Cell
-                        key={idx}
-                        fill={PIE_COLORS[idx % PIE_COLORS.length]}
-                      />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    contentStyle={{
-                      borderRadius: "8px",
-                      border: "1px solid var(--border)",
-                      backgroundColor: "var(--popover)",
-                      color: "var(--popover-foreground)",
-                      fontSize: "12px",
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
           </CardContent>
         </Card>
       </div>

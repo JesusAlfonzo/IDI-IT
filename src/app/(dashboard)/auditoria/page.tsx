@@ -4,6 +4,7 @@ import React, { useEffect, useState, useCallback } from "react";
 import * as XLSX from "xlsx";
 import { toast } from "sonner";
 import {
+  ClipboardList,
   Shield,
   Download,
   ChevronLeft,
@@ -13,6 +14,7 @@ import {
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { StatusBadge, type StatusTone } from "@/components/shared/status-badge";
+import { TableLoadingSkeleton } from "@/components/shared/loading-skeleton";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -133,6 +135,7 @@ export default function AuditoriaPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        icon={ClipboardList}
         title="Bitácora de Auditoría"
         description="Registro completo de creaciones, modificaciones, lecturas sensibles e inicios de sesión."
         actions={
@@ -207,119 +210,119 @@ export default function AuditoriaPage() {
       </Card>
 
       {/* Audit Table */}
-      <Card className="overflow-hidden">
-        {loading ? (
-          <div className="p-10 text-center text-xs text-muted-foreground">
-            Cargando registros...
-          </div>
-        ) : logs.length === 0 ? (
-          <EmptyState
-            icon={Shield}
-            title="Sin registros en bitácora"
-            description="No se encontraron eventos con los filtros seleccionados."
-            className="border-0 rounded-none"
-          />
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Fecha y hora</TableHead>
-                <TableHead>Usuario</TableHead>
-                <TableHead>Acción</TableHead>
-                <TableHead>Módulo / elemento</TableHead>
-                <TableHead>Detalle de cambios</TableHead>
-                <TableHead>IP</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {logs.map((l) => {
-                const act = ACTION_LABELS[l.action] || {
-                  label: l.action,
-                  tone: "neutral" as StatusTone,
-                };
-                return (
-                  <TableRow key={l.id} className="align-top">
-                    <TableCell className="text-xs text-muted-foreground whitespace-nowrap tabular-nums">
-                      {new Date(l.createdAt).toLocaleString("es-ES")}
-                    </TableCell>
-                    <TableCell className="font-medium text-xs whitespace-nowrap">
-                      {l.userName || "Sistema"}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <StatusBadge tone={act.tone} dot={false}>
-                        {act.label}
-                      </StatusBadge>
-                    </TableCell>
-                    <TableCell className="text-xs">
-                      <span className="text-[11px] font-medium text-muted-foreground block">
-                        {ENTITY_LABELS[l.entity] || l.entity}
-                      </span>
-                      <span className="text-foreground">
-                        {l.entityLabel || l.entityId || "—"}
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground max-w-md">
-                      {l.changes && Object.keys(l.changes).length > 0 ? (
-                        <div className="space-y-0.5">
-                          {Object.entries(l.changes).map(([field, val]) => {
-                            const isDiff =
-                              val &&
-                              typeof val === "object" &&
-                              ("antes" in (val as Record<string, unknown>) ||
-                                "despues" in (val as Record<string, unknown>));
-                            if (isDiff) {
-                              const d = val as {
-                                antes?: unknown;
-                                despues?: unknown;
-                              };
+      {loading ? (
+        <TableLoadingSkeleton columns={6} rows={8} />
+      ) : (
+        <Card className="overflow-hidden">
+          {logs.length === 0 ? (
+            <EmptyState
+              icon={Shield}
+              title="Sin registros en bitácora"
+              description="No se encontraron eventos con los filtros seleccionados."
+              className="border-0 rounded-none"
+            />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Fecha y hora</TableHead>
+                  <TableHead>Usuario</TableHead>
+                  <TableHead>Acción</TableHead>
+                  <TableHead>Módulo / elemento</TableHead>
+                  <TableHead>Detalle de cambios</TableHead>
+                  <TableHead>IP</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {logs.map((l) => {
+                  const act = ACTION_LABELS[l.action] || {
+                    label: l.action,
+                    tone: "neutral" as StatusTone,
+                  };
+                  return (
+                    <TableRow key={l.id} className="align-top">
+                      <TableCell className="text-xs text-muted-foreground whitespace-nowrap tabular-nums">
+                        {new Date(l.createdAt).toLocaleString("es-ES")}
+                      </TableCell>
+                      <TableCell className="font-medium text-xs whitespace-nowrap">
+                        {l.userName || "Sistema"}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <StatusBadge tone={act.tone} dot={false}>
+                          {act.label}
+                        </StatusBadge>
+                      </TableCell>
+                      <TableCell className="text-xs">
+                        <span className="text-[11px] font-medium text-muted-foreground block">
+                          {ENTITY_LABELS[l.entity] || l.entity}
+                        </span>
+                        <span className="text-foreground">
+                          {l.entityLabel || l.entityId || "—"}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground break-words">
+                        {l.changes && Object.keys(l.changes).length > 0 ? (
+                          <div className="space-y-0.5">
+                            {Object.entries(l.changes).map(([field, val]) => {
+                              const isDiff =
+                                val &&
+                                typeof val === "object" &&
+                                ("antes" in (val as Record<string, unknown>) ||
+                                  "despues" in (val as Record<string, unknown>));
+                              if (isDiff) {
+                                const d = val as {
+                                  antes?: unknown;
+                                  despues?: unknown;
+                                };
+                                return (
+                                  <div key={field}>
+                                    <strong className="text-foreground">
+                                      {field}:
+                                    </strong>{" "}
+                                    <span className="line-through opacity-70">
+                                      {d.antes == null
+                                        ? "vacío"
+                                        : String(d.antes)}
+                                    </span>{" "}
+                                    →{" "}
+                                    <span className="text-foreground font-medium">
+                                      {d.despues == null
+                                        ? "vacío"
+                                        : String(d.despues)}
+                                    </span>
+                                  </div>
+                                );
+                              }
                               return (
                                 <div key={field}>
                                   <strong className="text-foreground">
                                     {field}:
                                   </strong>{" "}
-                                  <span className="line-through opacity-70">
-                                    {d.antes == null
-                                      ? "vacío"
-                                      : String(d.antes)}
-                                  </span>{" "}
-                                  →{" "}
-                                  <span className="text-foreground font-medium">
-                                    {d.despues == null
-                                      ? "vacío"
-                                      : String(d.despues)}
-                                  </span>
+                                  {typeof val === "object"
+                                    ? JSON.stringify(val)
+                                    : String(val)}
                                 </div>
                               );
-                            }
-                            return (
-                              <div key={field}>
-                                <strong className="text-foreground">
-                                  {field}:
-                                </strong>{" "}
-                                {typeof val === "object"
-                                  ? JSON.stringify(val)
-                                  : String(val)}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        "—"
-                      )}
-                    </TableCell>
-                    <TableCell className="text-xs font-mono text-muted-foreground">
-                      {l.ip || "—"}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        )}
-      </Card>
+                            })}
+                          </div>
+                        ) : (
+                          "—"
+                        )}
+                      </TableCell>
+                      <TableCell className="text-xs font-mono text-muted-foreground">
+                        {l.ip || "—"}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          )}
+        </Card>
+      )}
 
       {/* Pagination */}
-      <div className="flex items-center justify-between text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <span className="tabular-nums">Total: {total} registros</span>
         <div className="flex items-center gap-2">
           <Button

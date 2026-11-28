@@ -3,7 +3,7 @@
 import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { KeySquare, Plus, ArrowUpRight } from "lucide-react";
+import { KeyRound, KeySquare, Plus, ArrowUpRight } from "lucide-react";
 import {
   LICENSE_TYPES,
   BILLING_CYCLES,
@@ -13,6 +13,7 @@ import {
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { CardGridSkeleton } from "@/components/shared/loading-skeleton";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -132,6 +133,7 @@ export default function LicenciasPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        icon={KeyRound}
         title="Control Central de Licencias"
         description="Puestos contratados frente a ocupados, fechas de vencimiento, costos y claves cifradas."
         actions={
@@ -143,7 +145,7 @@ export default function LicenciasPage() {
       />
 
       <Card className="p-2.5">
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {[
             { id: "ALL", label: "Todas" },
             { id: "EXPIRING", label: "Por vencer (≤ 60d)" },
@@ -163,9 +165,7 @@ export default function LicenciasPage() {
       </Card>
 
       {loading ? (
-        <Card className="p-10 text-center text-xs text-muted-foreground">
-          Cargando licencias...
-        </Card>
+        <CardGridSkeleton count={6} />
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={KeySquare}
@@ -179,7 +179,7 @@ export default function LicenciasPage() {
           }
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4">
           {filtered.map((l) => {
             const pct = Math.min(
               100,
@@ -192,7 +192,10 @@ export default function LicenciasPage() {
               : null;
 
             return (
-              <Card key={l.id} className="p-5 space-y-3.5">
+              <Card
+                key={l.id}
+                className="card-interactive p-5 justify-between gap-3.5"
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <Link

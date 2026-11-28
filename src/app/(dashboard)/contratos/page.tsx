@@ -3,7 +3,7 @@
 import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { FileSignature, Plus, Paperclip, ArrowUpRight } from "lucide-react";
+import { Handshake, FileSignature, Plus, Paperclip, ArrowUpRight } from "lucide-react";
 import {
   CONTRACT_TYPES,
   BILLING_CYCLES,
@@ -12,6 +12,7 @@ import {
 } from "@shared/constants";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
+import { CardGridSkeleton } from "@/components/shared/loading-skeleton";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -118,6 +119,7 @@ export default function ContratosPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        icon={Handshake}
         title="Contratos y Servicios TI"
         description="Enlaces de internet, alquiler de impresoras, pólizas de soporte, hosting y anexos PDF/WebP."
         actions={
@@ -129,9 +131,7 @@ export default function ContratosPage() {
       />
 
       {loading ? (
-        <Card className="p-10 text-center text-xs text-muted-foreground">
-          Cargando contratos...
-        </Card>
+        <CardGridSkeleton count={6} />
       ) : contracts.length === 0 ? (
         <EmptyState
           icon={FileSignature}
@@ -145,12 +145,15 @@ export default function ContratosPage() {
           }
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4">
           {contracts.map((c) => {
             const tLabel =
               CONTRACT_TYPES.find((t) => t.value === c.type)?.label || c.type;
             return (
-              <Card key={c.id} className="p-5 space-y-3.5">
+              <Card
+                key={c.id}
+                className="card-interactive p-5 justify-between gap-3.5"
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <Link

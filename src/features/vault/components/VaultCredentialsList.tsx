@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { VAULT_KINDS } from "@shared/constants";
 import { EmptyState } from "@/components/shared/empty-state";
+import { CardListSkeleton } from "@/components/shared/loading-skeleton";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -58,7 +59,7 @@ export function VaultCredentialsList({
   onOpenCreate,
 }: VaultCredentialsListProps) {
   return (
-    <div className="lg:col-span-3 space-y-3">
+    <div className="xl:col-span-9 space-y-3">
       <Card className="p-3">
         <div className="relative">
           <Search className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
@@ -72,9 +73,7 @@ export function VaultCredentialsList({
       </Card>
 
       {loading ? (
-        <Card className="p-10 text-center text-xs text-muted-foreground">
-          Cargando bóveda...
-        </Card>
+        <CardListSkeleton count={4} />
       ) : items.length === 0 ? (
         <EmptyState
           icon={KeyRound}
@@ -96,7 +95,7 @@ export function VaultCredentialsList({
               item.kind;
 
             return (
-              <Card key={item.id} className="p-4 space-y-3">
+              <Card key={item.id} className="card-interactive p-4 space-y-3">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">

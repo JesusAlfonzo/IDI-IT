@@ -5,6 +5,7 @@ import Link from "next/link";
 import { toast } from "sonner";
 import {
   Building2,
+  Users,
   UserPlus,
   FileCheck,
   Printer,
@@ -12,7 +13,12 @@ import {
 } from "lucide-react";
 import { formatDateES } from "@shared/constants";
 import { PageHeader } from "@/components/shared/page-header";
+import { EmptyState } from "@/components/shared/empty-state";
 import { StatusBadge } from "@/components/shared/status-badge";
+import {
+  TableLoadingSkeleton,
+  CardGridSkeleton,
+} from "@/components/shared/loading-skeleton";
 import { useConfirm } from "@/components/shared/confirm-dialog";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -79,6 +85,7 @@ export default function PersonalPage() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [assets, setAssets] = useState<AssetOption[]>([]);
+  const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState("actas");
 
   // Forms
@@ -95,6 +102,7 @@ export default function PersonalPage() {
   const [asgNotes, setAsgNotes] = useState("");
 
   const loadAll = useCallback(async () => {
+    setLoading(true);
     try {
       const [d, e, a, eq] = await Promise.all([
         fetch("/api/organization/departments").then((r) =>
@@ -114,6 +122,8 @@ export default function PersonalPage() {
       setAssets(eq.assets || []);
     } catch {
       toast.error("No se pudieron cargar los datos de personal.");
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -212,12 +222,13 @@ export default function PersonalPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        icon={Users}
         title="Personal, Áreas y Actas de Entrega"
         description="Asigna equipos a colaboradores y genera actas formales de responsabilidad con firmas."
       />
 
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
+        <TabsList className="flex-wrap h-auto justify-start max-w-full">
           <TabsTrigger value="actas">
             <FileCheck /> Actas de entrega ({assignments.length})
           </TabsTrigger>
@@ -234,7 +245,7 @@ export default function PersonalPage() {
           <Card className="p-4">
             <form
               onSubmit={createAssignment}
-              className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end"
             >
               <div className="space-y-1.5">
                 <Label>Equipo *</Label>
@@ -278,79 +289,89 @@ export default function PersonalPage() {
             </form>
           </Card>
 
-          <Card className="overflow-hidden">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Nº Acta</TableHead>
-                  <TableHead>Equipo</TableHead>
-                  <TableHead>Empleado</TableHead>
-                  <TableHead>Entrega / Estado</TableHead>
-                  <TableHead className="text-right">Acciones</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {assignments.map((a) => (
-                  <TableRow key={a.id}>
-                    <TableCell className="font-mono font-medium text-xs">
-                      {a.actaNumber}
-                    </TableCell>
-                    <TableCell className="text-xs">
-                      <Link
-                        href={`/equipos/${a.asset.id}`}
-                        className="font-medium text-foreground hover:underline"
-                      >
-                        <span className="font-mono text-muted-foreground mr-1.5">
-                          {a.asset.assetCode}
-                        </span>
-                        {a.asset.name}
-                      </Link>
-                    </TableCell>
-                    <TableCell>
-                      <p className="text-xs font-medium text-foreground">
-                        {a.employee.fullName}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {a.employee.department?.name || "—"}
-                      </p>
-                    </TableCell>
-                    <TableCell className="text-xs">
-                      <p className="text-muted-foreground">
-                        Entregado: {formatDateES(a.assignedDate)}
-                      </p>
-                      {a.returnedDate ? (
-                        <StatusBadge tone="neutral" dot={false}>
-                          Devuelto {formatDateES(a.returnedDate)}
-                        </StatusBadge>
-                      ) : (
-                        <StatusBadge tone="success">Vigente</StatusBadge>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        <Button size="xs" asChild>
-                          <Link href={`/actas/${a.id}`}>
-                            <Printer className="size-3.5" />
-                            Imprimir acta
-                          </Link>
-                        </Button>
-                        {!a.returnedDate && (
-                          <Button
-                            variant="outline"
-                            size="xs"
-                            onClick={() => markReturned(a.id)}
-                          >
-                            <RotateCcw className="size-3.5" />
-                            Devolver
-                          </Button>
-                        )}
-                      </div>
-                    </TableCell>
+          {loading ? (
+            <TableLoadingSkeleton columns={5} rows={5} />
+          ) : assignments.length === 0 ? (
+            <EmptyState
+              icon={FileCheck}
+              title="Sin actas de entrega registradas"
+              description="Selecciona un equipo y un colaborador arriba para generar la primera acta formal."
+            />
+          ) : (
+            <Card className="overflow-hidden">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Nº Acta</TableHead>
+                    <TableHead>Equipo</TableHead>
+                    <TableHead>Empleado</TableHead>
+                    <TableHead>Entrega / Estado</TableHead>
+                    <TableHead className="text-right">Acciones</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </Card>
+                </TableHeader>
+                <TableBody>
+                  {assignments.map((a) => (
+                    <TableRow key={a.id}>
+                      <TableCell className="font-mono font-medium text-xs">
+                        {a.actaNumber}
+                      </TableCell>
+                      <TableCell className="text-xs">
+                        <Link
+                          href={`/equipos/${a.asset.id}`}
+                          className="font-medium text-foreground hover:underline"
+                        >
+                          <span className="font-mono text-muted-foreground mr-1.5">
+                            {a.asset.assetCode}
+                          </span>
+                          {a.asset.name}
+                        </Link>
+                      </TableCell>
+                      <TableCell>
+                        <p className="text-xs font-medium text-foreground">
+                          {a.employee.fullName}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {a.employee.department?.name || "—"}
+                        </p>
+                      </TableCell>
+                      <TableCell className="text-xs">
+                        <p className="text-muted-foreground">
+                          Entregado: {formatDateES(a.assignedDate)}
+                        </p>
+                        {a.returnedDate ? (
+                          <StatusBadge tone="neutral" dot={false}>
+                            Devuelto {formatDateES(a.returnedDate)}
+                          </StatusBadge>
+                        ) : (
+                          <StatusBadge tone="success">Vigente</StatusBadge>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
+                          <Button size="xs" asChild>
+                            <Link href={`/actas/${a.id}`}>
+                              <Printer className="size-3.5" />
+                              Imprimir acta
+                            </Link>
+                          </Button>
+                          {!a.returnedDate && (
+                            <Button
+                              variant="outline"
+                              size="xs"
+                              onClick={() => markReturned(a.id)}
+                            >
+                              <RotateCcw className="size-3.5" />
+                              Devolver
+                            </Button>
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </Card>
+          )}
         </TabsContent>
 
         {/* Empleados */}
@@ -358,7 +379,7 @@ export default function PersonalPage() {
           <Card className="p-4">
             <form
               onSubmit={addEmployee}
-              className="grid grid-cols-1 md:grid-cols-5 gap-3 items-end"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end"
             >
               <div className="space-y-1.5">
                 <Label>Nombre completo *</Label>
@@ -404,52 +425,62 @@ export default function PersonalPage() {
             </form>
           </Card>
 
-          <Card className="overflow-hidden">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Nombre</TableHead>
-                  <TableHead>Cargo</TableHead>
-                  <TableHead>Departamento</TableHead>
-                  <TableHead>Equipos</TableHead>
-                  <TableHead>Licencias asignadas</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {employees.map((e) => (
-                  <TableRow key={e.id}>
-                    <TableCell className="font-medium text-xs">
-                      {e.fullName}
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
-                      {e.position || "—"}
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
-                      {e.department?.name || "—"}
-                    </TableCell>
-                    <TableCell className="font-semibold tabular-nums text-xs">
-                      {e._count.assets}
-                    </TableCell>
-                    <TableCell className="text-xs">
-                      {e.licenseSeats && e.licenseSeats.length > 0 ? (
-                        <div className="flex flex-wrap gap-1">
-                          {e.licenseSeats.map((ls) => (
-                            <Badge key={ls.id} variant="secondary" asChild>
-                              <Link href={`/licencias/${ls.license.id}`}>
-                                {ls.license.name}
-                              </Link>
-                            </Badge>
-                          ))}
-                        </div>
-                      ) : (
-                        <span className="text-muted-foreground">0</span>
-                      )}
-                    </TableCell>
+          {loading ? (
+            <TableLoadingSkeleton columns={5} rows={5} />
+          ) : employees.length === 0 ? (
+            <EmptyState
+              icon={Users}
+              title="Sin empleados registrados"
+              description="Registra colaboradores arriba para asignarles equipos y licencias."
+            />
+          ) : (
+            <Card className="overflow-hidden">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Nombre</TableHead>
+                    <TableHead>Cargo</TableHead>
+                    <TableHead>Departamento</TableHead>
+                    <TableHead>Equipos</TableHead>
+                    <TableHead>Licencias asignadas</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </Card>
+                </TableHeader>
+                <TableBody>
+                  {employees.map((e) => (
+                    <TableRow key={e.id}>
+                      <TableCell className="font-medium text-xs">
+                        {e.fullName}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {e.position || "—"}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {e.department?.name || "—"}
+                      </TableCell>
+                      <TableCell className="font-semibold tabular-nums text-xs">
+                        {e._count.assets}
+                      </TableCell>
+                      <TableCell className="text-xs">
+                        {e.licenseSeats && e.licenseSeats.length > 0 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {e.licenseSeats.map((ls) => (
+                              <Badge key={ls.id} variant="secondary" asChild>
+                                <Link href={`/licencias/${ls.license.id}`}>
+                                  {ls.license.name}
+                                </Link>
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">0</span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </Card>
+          )}
         </TabsContent>
 
         {/* Departamentos */}
@@ -457,7 +488,7 @@ export default function PersonalPage() {
           <Card className="p-4">
             <form
               onSubmit={addDepartment}
-              className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end"
             >
               <div className="space-y-1.5">
                 <Label>Nombre del departamento *</Label>
@@ -480,26 +511,39 @@ export default function PersonalPage() {
             </form>
           </Card>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {departments.map((d) => (
-              <Card key={d.id} className="p-5 space-y-2">
-                <div>
-                  <h3 className="font-semibold text-sm text-foreground">
-                    {d.name}
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    {d.location || "Sin ubicación"}
-                  </p>
-                </div>
-                <div className="flex gap-2 pt-1">
-                  <Badge variant="outline">
-                    {d._count.employees} empleados
-                  </Badge>
-                  <Badge variant="outline">{d._count.assets} equipos</Badge>
-                </div>
-              </Card>
-            ))}
-          </div>
+          {loading ? (
+            <CardGridSkeleton count={6} />
+          ) : departments.length === 0 ? (
+            <EmptyState
+              icon={Building2}
+              title="Sin departamentos creados"
+              description="Registra las áreas o gerencias para organizar equipos y personal."
+            />
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4">
+              {departments.map((d) => (
+                <Card
+                  key={d.id}
+                  className="card-interactive p-5 justify-between gap-2"
+                >
+                  <div>
+                    <h3 className="font-semibold text-sm text-foreground">
+                      {d.name}
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      {d.location || "Sin ubicación"}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <Badge variant="outline">
+                      {d._count.employees} empleados
+                    </Badge>
+                    <Badge variant="outline">{d._count.assets} equipos</Badge>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          )}
         </TabsContent>
       </Tabs>
     </div>

@@ -4,14 +4,8 @@ import React, { useEffect, useState, useCallback, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import * as XLSX from "xlsx";
 import { toast } from "sonner";
-import { Plus, Search, Download } from "lucide-react";
-import {
-  ASSET_CATEGORIES,
-  ASSET_STATUSES,
-  getCategoryLabel,
-  getStatusMeta,
-  formatDateES,
-} from "@shared/constants";
+import { Plus, Search, Download, Monitor, RotateCcw } from "lucide-react";
+import { ASSET_CATEGORIES, ASSET_STATUSES, getCategoryLabel, getStatusMeta, formatDateES } from "@shared/constants";
 import type { PaginationMeta } from "@/shared/schemas/pagination";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageLoadingSkeleton } from "@/components/shared/loading-skeleton";
@@ -19,18 +13,15 @@ import { PaginationBar } from "@/components/shared/pagination-bar";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
 import { NativeSelect } from "@/components/ui/native-select";
 import { AssetsTable } from "@/features/assets/components/AssetsTable";
 import { AssetCreateDialog } from "@/features/assets/components/AssetCreateDialog";
-import type {
-  AssetRow,
-  DepartmentOption,
-  EmployeeOption,
-  SupplierOption,
-} from "@/features/assets/types";
+import type { AssetRow, DepartmentOption, EmployeeOption, SupplierOption } from "@/features/assets/types";
 
 function EquiposContent() {
   const searchParams = useSearchParams();
+  const openFromQuery = searchParams.get("nuevo") === "1" || searchParams.get("new") === "1";
   const [assets, setAssets] = useState<AssetRow[]>([]);
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
@@ -41,13 +32,24 @@ function EquiposContent() {
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
-  const [pagination, setPagination] = useState<PaginationMeta>({
-    page: 1,
-    pageSize: 25,
-    total: 0,
-    totalPages: 1,
-  });
-  const [showModal, setShowModal] = useState(searchParams.get("nuevo") === "1");
+  const [pagination, setPagination] = useState<PaginationMeta>({ page: 1, pageSize: 25, total: 0, totalPages: 1 });
+  const [showModal, setShowModal] = useState(openFromQuery);
+
+  useEffect(() => {
+    if (openFromQuery) setShowModal(true);
+  }, [openFromQuery]);
+
+  const activeFilters =
+    (search.trim() ? 1 : 0) +
+    (categoryFilter !== "ALL" ? 1 : 0) +
+    (statusFilter !== "ALL" ? 1 : 0);
+
+  const resetFilters = useCallback(() => {
+    setSearch("");
+    setCategoryFilter("ALL");
+    setStatusFilter("ALL");
+    setPage(1);
+  }, []);
 
   const buildFilterParams = useCallback(() => {
     const params = new URLSearchParams();
@@ -128,6 +130,7 @@ function EquiposContent() {
   return (
     <div className="space-y-6">
       <PageHeader
+        icon={Monitor}
         title="Inventario de Equipos"
         description="Computadoras, servidores, switches, periféricos y telefonía IP registrados."
         actions={
@@ -146,51 +149,52 @@ function EquiposContent() {
 
       {/* Filter Bar */}
       <Card className="p-3">
-        <div className="flex flex-col md:flex-row gap-2.5">
-          <div className="relative flex-1">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative w-full md:flex-1 min-w-[220px]">
             <Search className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
             <Input
               value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
+              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
               placeholder="Buscar por código, nombre, serial, marca, modelo o ubicación..."
               className="pl-9"
             />
           </div>
-          <div className="w-full md:w-52">
+          <div className="w-full sm:w-52">
             <NativeSelect
               value={categoryFilter}
-              onChange={(e) => {
-                setCategoryFilter(e.target.value);
-                setPage(1);
-              }}
+              onChange={(e) => { setCategoryFilter(e.target.value); setPage(1); }}
             >
               <option value="ALL">Todas las categorías</option>
               {ASSET_CATEGORIES.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
+                <option key={c.value} value={c.value}>{c.label}</option>
               ))}
             </NativeSelect>
           </div>
-          <div className="w-full md:w-48">
+          <div className="w-full sm:w-44">
             <NativeSelect
               value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setPage(1);
-              }}
+              onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
             >
               <option value="ALL">Todos los estados</option>
               {ASSET_STATUSES.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
+                <option key={s.value} value={s.value}>{s.label}</option>
               ))}
             </NativeSelect>
           </div>
+          {activeFilters > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={resetFilters}
+              className="text-xs text-muted-foreground hover:text-foreground"
+            >
+              <RotateCcw className="size-3.5" />
+              Limpiar
+              <Badge variant="secondary" className="ml-1 px-1.5 py-0 text-[10px]">
+                {activeFilters}
+              </Badge>
+            </Button>
+          )}
         </div>
       </Card>
 
@@ -200,6 +204,8 @@ function EquiposContent() {
           assets={assets}
           loading={loading}
           onCreateClick={() => setShowModal(true)}
+          activeFilters={activeFilters}
+          onResetFilters={resetFilters}
         />
         {!loading && assets.length > 0 && (
           <PaginationBar
@@ -209,10 +215,7 @@ function EquiposContent() {
             totalPages={pagination.totalPages}
             itemLabel="equipos"
             onPageChange={setPage}
-            onPageSizeChange={(size) => {
-              setPageSize(size);
-              setPage(1);
-            }}
+            onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
           />
         )}
       </Card>

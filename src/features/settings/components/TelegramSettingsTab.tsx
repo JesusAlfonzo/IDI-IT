@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { toast } from "sonner";
-import { Link2 } from "lucide-react";
+import { Link2, Send, ShieldCheck } from "lucide-react";
 import { StatusBadge } from "@/components/shared/status-badge";
 import {
   Card,
@@ -84,134 +84,180 @@ export function TelegramSettingsTab({
   }
 
   return (
-    <Card className="max-w-2xl">
-      <CardHeader>
-        <CardTitle>Alertas instantáneas por Telegram</CardTitle>
-        <CardDescription>
-          Configura tu bot gratuito de @BotFather en 2 minutos
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        <div className="rounded-lg border border-border bg-muted/40 p-4 text-xs space-y-1.5">
-          <p className="font-semibold text-foreground">
-            ¿Cómo crear tu bot de Telegram?
-          </p>
-          <ol className="list-decimal list-inside space-y-1 text-muted-foreground">
-            <li>
-              Abre Telegram y escribe a <strong>@BotFather</strong>.
-            </li>
-            <li>
-              Envía <code className="font-mono">/newbot</code> y asígnale
-              nombre (ej. <em>Alertas IDI-IT</em>).
-            </li>
-            <li>
-              Pega el <strong>Token</strong> recibido abajo y guarda.
-            </li>
-            <li>
-              Pulsa &ldquo;Vincular mi Telegram&rdquo; para enlazar tu chat.
-            </li>
-          </ol>
-        </div>
+    <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+      <Card className="xl:col-span-7">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Send className="size-4 text-muted-foreground" />
+            Alertas instantáneas por Telegram
+          </CardTitle>
+          <CardDescription>
+            Configura el bot corporativo de @BotFather y vincula tu cuenta personal para avisos en tiempo real
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label>Token del Bot</Label>
+                {tgConfigured && (
+                  <StatusBadge tone="success">Configurado</StatusBadge>
+                )}
+              </div>
+              <Input
+                type="password"
+                value={tgToken}
+                onChange={(e) => setTgToken(e.target.value)}
+                placeholder={
+                  tgConfigured
+                    ? "•••••••• (dejar vacío para mantener)"
+                    : "Pega aquí el token de @BotFather"
+                }
+                className="font-mono"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Usuario del Bot (opcional)</Label>
+              <Input
+                value={tgUsername}
+                onChange={(e) => onTgUsernameChange(e.target.value)}
+                placeholder="Ej: mi_empresa_it_bot"
+              />
+            </div>
+          </div>
 
-        <div className="space-y-3.5">
-          <div className="space-y-1.5">
+          <div>
+            <Button
+              disabled={saving}
+              onClick={async () => {
+                const ok = await onSave(
+                  {
+                    telegram: {
+                      botToken: tgToken || undefined,
+                      botUsername: tgUsername,
+                    },
+                  },
+                  "Bot de Telegram guardado."
+                );
+                if (ok) setTgToken("");
+              }}
+            >
+              Guardar bot
+            </Button>
+          </div>
+
+          <div className="border-t border-border pt-5 space-y-3">
             <div className="flex items-center justify-between">
-              <Label>Token del Bot</Label>
-              {tgConfigured && (
-                <StatusBadge tone="success">Configurado</StatusBadge>
+              <h3 className="text-sm font-semibold flex items-center gap-2">
+                <Link2 className="size-4 text-muted-foreground" />
+                Mi cuenta de Telegram
+              </h3>
+              <StatusBadge tone={myTgLinked ? "success" : "warning"}>
+                {myTgLinked ? "Vinculada" : "No vinculada"}
+              </StatusBadge>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" onClick={generateTgLink}>
+                {myTgLinked
+                  ? "Re-vincular mi Telegram"
+                  : "Vincular mi Telegram"}
+              </Button>
+              {myTgLinked && (
+                <Button size="sm" onClick={() => onTestChannel("TELEGRAM")}>
+                  Enviar mensaje de prueba
+                </Button>
               )}
             </div>
-            <Input
-              type="password"
-              value={tgToken}
-              onChange={(e) => setTgToken(e.target.value)}
-              placeholder={
-                tgConfigured
-                  ? "•••••••• (dejar vacío para mantener el actual)"
-                  : "Pega aquí el token de @BotFather"
-              }
-              className="font-mono"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Usuario del Bot (opcional)</Label>
-            <Input
-              value={tgUsername}
-              onChange={(e) => onTgUsernameChange(e.target.value)}
-              placeholder="Ej: mi_empresa_it_bot"
-            />
-          </div>
-          <Button
-            disabled={saving}
-            onClick={async () => {
-              const ok = await onSave(
-                {
-                  telegram: {
-                    botToken: tgToken || undefined,
-                    botUsername: tgUsername,
-                  },
-                },
-                "Bot de Telegram guardado."
-              );
-              if (ok) setTgToken("");
-            }}
-          >
-            Guardar bot
-          </Button>
-        </div>
 
-        <div className="border-t border-border pt-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold flex items-center gap-2">
-              <Link2 className="size-4 text-muted-foreground" />
-              Mi cuenta de Telegram
-            </h3>
-            <StatusBadge tone={myTgLinked ? "success" : "warning"}>
-              {myTgLinked ? "Vinculada" : "No vinculada"}
-            </StatusBadge>
+            {linkCode && (
+              <div className="rounded-lg border border-border bg-muted/30 p-4 space-y-2.5 text-xs">
+                <p>
+                  1. Abre tu bot en Telegram{" "}
+                  {linkUrl && (
+                    <a
+                      href={linkUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-semibold underline"
+                    >
+                      haciendo clic aquí
+                    </a>
+                  )}{" "}
+                  y envíale este mensaje:
+                </p>
+                <p className="font-mono font-semibold text-sm bg-background border border-border rounded-md px-3 py-1.5 inline-block">
+                  /start {linkCode}
+                </p>
+                <div>
+                  <Button size="xs" onClick={verifyTgLink}>
+                    2. Ya lo envié — Verificar ahora
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
+        </CardContent>
+      </Card>
 
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" onClick={generateTgLink}>
-              {myTgLinked
-                ? "Re-vincular mi Telegram"
-                : "Vincular mi Telegram"}
-            </Button>
-            {myTgLinked && (
-              <Button size="sm" onClick={() => onTestChannel("TELEGRAM")}>
-                Enviar mensaje de prueba
-              </Button>
+      <Card className="xl:col-span-5">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <ShieldCheck className="size-4 text-muted-foreground" />
+            Estado del canal y guía rápida
+          </CardTitle>
+          <CardDescription>
+            Configuración gratuita en menos de 2 minutos sin exponer números telefónicos
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4 text-xs">
+          <div className="rounded-lg border border-border bg-muted/30 p-3.5 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">Bot corporativo</span>
+              <StatusBadge tone={tgConfigured ? "success" : "warning"}>
+                {tgConfigured ? "Configurado" : "Sin token"}
+              </StatusBadge>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">Tu sesión personal</span>
+              <StatusBadge tone={myTgLinked ? "success" : "warning"}>
+                {myTgLinked ? "Vinculada" : "Pendiente"}
+              </StatusBadge>
+            </div>
+            {tgUsername && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">Usuario del bot</span>
+                <span className="font-mono text-foreground truncate">
+                  @{tgUsername.replace(/^@/, "")}
+                </span>
+              </div>
             )}
           </div>
 
-          {linkCode && (
-            <div className="rounded-lg border border-border bg-muted/30 p-4 space-y-2.5 text-xs">
-              <p>
-                1. Abre tu bot en Telegram{" "}
-                {linkUrl && (
-                  <a
-                    href={linkUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="font-semibold underline"
-                  >
-                    haciendo clic aquí
-                  </a>
-                )}{" "}
-                y envíale este mensaje:
-              </p>
-              <p className="font-mono font-semibold text-sm bg-background border border-border rounded-md px-3 py-1.5 inline-block">
-                /start {linkCode}
-              </p>
-              <div>
-                <Button size="xs" onClick={verifyTgLink}>
-                  2. Ya lo envié — Verificar ahora
-                </Button>
-              </div>
-            </div>
-          )}
-        </div>
-      </CardContent>
-    </Card>
+          <div className="rounded-lg border border-border bg-muted/40 p-4 space-y-1.5">
+            <p className="font-semibold text-foreground">
+              ¿Cómo crear tu bot de Telegram?
+            </p>
+            <ol className="list-decimal list-inside space-y-1 text-muted-foreground leading-relaxed">
+              <li>
+                Abre Telegram y escribe a <strong>@BotFather</strong>.
+              </li>
+              <li>
+                Envía <code className="font-mono">/newbot</code> y asígnale
+                nombre (ej. <em>Alertas IDI-IT</em>).
+              </li>
+              <li>
+                Pega el <strong>Token</strong> recibido en el panel izquierdo y
+                guarda.
+              </li>
+              <li>
+                Pulsa &ldquo;Vincular mi Telegram&rdquo; para enlazar tu chat
+                privado.
+              </li>
+            </ol>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
   );
 }
