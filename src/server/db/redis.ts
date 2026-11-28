@@ -10,18 +10,24 @@ const redisUrl = process.env.REDIS_URL || "redis://localhost:6379";
 export const redis =
   globalForRedis.redis ??
   new Redis(redisUrl, {
-    maxRetriesPerRequest: 2,
+    maxRetriesPerRequest: 1,
+    connectTimeout: 1500,
     enableReadyCheck: true,
     lazyConnect: true,
     retryStrategy(times) {
-      if (times > 5) return null;
-      return Math.min(times * 200, 1500);
+      if (times > 3) return null;
+      return Math.min(times * 250, 1000);
     },
   });
 
+let lastRedisErrorLogAt = 0;
 redis.on("error", (err) => {
   if (process.env.NODE_ENV !== "test") {
-    console.error("[Redis] Error de conexión:", err.message);
+    const now = Date.now();
+    if (now - lastRedisErrorLogAt > 30_000) {
+      lastRedisErrorLogAt = now;
+      console.warn("[Redis] No disponible temporalmente (usando fallback local):", err.message);
+    }
   }
 });
 

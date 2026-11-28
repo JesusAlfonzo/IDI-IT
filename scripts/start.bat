@@ -32,8 +32,8 @@ where tailscale >nul 2>&1 && (
   for /f "delims=" %%t in ('tailscale ip -4 2^>nul') do set TAILSCALE_IP=%%t
 )
 
-if not exist ".next" (
-  echo Compilando aplicacion para produccion por primera vez...
+if not exist ".next\BUILD_ID" (
+  echo Compilando aplicacion para produccion ^(creando build en .next^)...
   call npm run build
 )
 

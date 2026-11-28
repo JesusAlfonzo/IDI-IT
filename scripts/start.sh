@@ -36,8 +36,8 @@ if command -v tailscale >/dev/null 2>&1; then
   TAILSCALE_IP=$(tailscale ip -4 2>/dev/null | head -n 1 || true)
 fi
 
-if [ ! -d ".next" ]; then
-  echo "Compilando aplicación para producción por primera vez..."
+if [ ! -f ".next/BUILD_ID" ]; then
+  echo "Compilando aplicación para producción (creando build en .next)..."
   npm run build
 fi
 

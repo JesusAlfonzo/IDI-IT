@@ -119,6 +119,20 @@ export async function POST(req: NextRequest) {
     return res;
   } catch (err) {
     console.error("Login error:", err);
+    const msg = err instanceof Error ? err.message : "";
+    if (
+      msg.includes("Can't reach database server") ||
+      msg.includes("ECONNREFUSED") ||
+      (err as { name?: string })?.name === "PrismaClientInitializationError"
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "No hay conexión con PostgreSQL. Inicia los contenedores con 'npm run db:up' o 'npm run start:linux'.",
+        },
+        { status: 503 }
+      );
+    }
     return NextResponse.json(
       { error: "Error interno al iniciar sesión." },
       { status: 500 }
