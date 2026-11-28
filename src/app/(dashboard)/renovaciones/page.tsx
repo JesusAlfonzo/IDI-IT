@@ -9,7 +9,7 @@ import {
   Download,
   List,
 } from "lucide-react";
-import { formatDateES } from "@/lib/constants";
+import { formatDateES } from "@shared/constants";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";

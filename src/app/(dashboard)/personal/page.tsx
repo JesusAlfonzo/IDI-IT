@@ -10,7 +10,7 @@ import {
   Printer,
   RotateCcw,
 } from "lucide-react";
-import { formatDateES } from "@/lib/constants";
+import { formatDateES } from "@shared/constants";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { useConfirm } from "@/components/shared/confirm-dialog";
@@ -95,16 +95,26 @@ export default function PersonalPage() {
   const [asgNotes, setAsgNotes] = useState("");
 
   const loadAll = useCallback(async () => {
-    const [d, e, a, eq] = await Promise.all([
-      fetch("/api/organization/departments").then((r) => r.json()),
-      fetch("/api/organization/employees").then((r) => r.json()),
-      fetch("/api/assignments").then((r) => r.json()),
-      fetch("/api/assets").then((r) => r.json()),
-    ]);
-    setDepartments(d.departments || []);
-    setEmployees(e.employees || []);
-    setAssignments(a.assignments || []);
-    setAssets(eq.assets || []);
+    try {
+      const [d, e, a, eq] = await Promise.all([
+        fetch("/api/organization/departments").then((r) =>
+          r.ok ? r.json() : { departments: [] }
+        ),
+        fetch("/api/organization/employees").then((r) =>
+          r.ok ? r.json() : { employees: [] }
+        ),
+        fetch("/api/assignments").then((r) =>
+          r.ok ? r.json() : { assignments: [] }
+        ),
+        fetch("/api/assets").then((r) => (r.ok ? r.json() : { assets: [] })),
+      ]);
+      setDepartments(d.departments || []);
+      setEmployees(e.employees || []);
+      setAssignments(a.assignments || []);
+      setAssets(eq.assets || []);
+    } catch {
+      toast.error("No se pudieron cargar los datos de personal.");
+    }
   }, []);
 
   useEffect(() => {
@@ -185,11 +195,16 @@ export default function PersonalPage() {
       confirmText: "Confirmar devolución",
     });
     if (!ok) return;
-    await fetch(`/api/assignments/${id}`, {
+    const res = await fetch(`/api/assignments/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),
     });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      toast.error(d.error || "No se pudo registrar la devolución.");
+      return;
+    }
     toast.success("Devolución registrada");
     loadAll();
   }

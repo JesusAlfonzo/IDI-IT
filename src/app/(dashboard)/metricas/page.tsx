@@ -20,7 +20,7 @@ import {
   Tooltip,
   CartesianGrid,
 } from "recharts";
-import { getCategoryLabel } from "@/lib/constants";
+import { getCategoryLabel } from "@shared/constants";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatCard } from "@/components/shared/stat-card";
 import { StatusBadge } from "@/components/shared/status-badge";

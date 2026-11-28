@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ThumbsUp, Upload, Trash2, FileText, ExternalLink } from "lucide-react";
-import { formatDateES } from "@/lib/constants";
+import { formatDateES } from "@shared/constants";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageLoadingSkeleton } from "@/components/shared/loading-skeleton";
 import { useConfirm } from "@/components/shared/confirm-dialog";
@@ -38,11 +38,24 @@ export default function KbDetailPage() {
   const router = useRouter();
   const confirm = useConfirm();
   const [article, setArticle] = useState<KbDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [voted, setVoted] = useState(false);
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/kb/${params.id}`);
-    if (res.ok) setArticle((await res.json()).article);
+    try {
+      const res = await fetch(`/api/kb/${params.id}`);
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setArticle(d.article);
+      } else {
+        setErrorMsg(d.error || "Guía de conocimiento no encontrada.");
+      }
+    } catch {
+      setErrorMsg("No se pudo conectar con el servidor.");
+    } finally {
+      setLoading(false);
+    }
   }, [params.id]);
 
   useEffect(() => {
@@ -97,7 +110,13 @@ export default function KbDetailPage() {
     }
   }
 
-  if (!article) return <PageLoadingSkeleton cards={0} />;
+  if (loading) return <PageLoadingSkeleton cards={0} />;
+  if (!article)
+    return (
+      <Card className="p-6 text-sm text-destructive">
+        {errorMsg || "Guía de conocimiento no encontrada."}
+      </Card>
+    );
 
   return (
     <div className="space-y-6 max-w-4xl">

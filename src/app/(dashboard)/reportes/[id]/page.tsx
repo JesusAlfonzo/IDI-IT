@@ -11,7 +11,8 @@ import {
   Check,
   Server,
 } from "lucide-react";
-import { formatDateES } from "@/lib/constants";
+import { formatDateES } from "@shared/constants";
+import { apiFetch, getErrorMessage } from "@/lib/api-client";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageLoadingSkeleton } from "@/components/shared/loading-skeleton";
 import { Card } from "@/components/ui/card";
@@ -36,24 +37,27 @@ interface ReportDetail {
 export default function ReportDetailPage() {
   const params = useParams<{ id: string }>();
   const [report, setReport] = useState<ReportDetail | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    fetch(`/api/reports/${params.id}`)
-      .then((r) => r.json())
+    apiFetch<{ report: ReportDetail }>(`/api/reports/${params.id}`)
       .then((d) => {
         setReport(d.report || null);
         setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch((err) => {
+        setErrorMsg(getErrorMessage(err, "Informe no encontrado."));
+        setLoading(false);
+      });
   }, [params.id]);
 
   if (loading) return <PageLoadingSkeleton cards={0} />;
   if (!report)
     return (
       <Card className="p-6 text-sm text-destructive">
-        Informe no encontrado.
+        {errorMsg || "Informe no encontrado."}
       </Card>
     );
 

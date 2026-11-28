@@ -9,7 +9,7 @@ import {
   BILLING_CYCLES,
   CURRENCIES,
   formatDateES,
-} from "@/lib/constants";
+} from "@shared/constants";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { StatusBadge } from "@/components/shared/status-badge";

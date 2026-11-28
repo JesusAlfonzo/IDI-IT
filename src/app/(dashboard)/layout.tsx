@@ -1,6 +1,6 @@
 import React from "react";
 import { redirect } from "next/navigation";
-import { getCurrentSession } from "@/lib/auth";
+import { getCurrentSession } from "@server/security/auth";
 import { AppShell } from "@/components/AppShell";
 
 export default async function DashboardLayout({

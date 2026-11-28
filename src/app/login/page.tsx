@@ -142,16 +142,19 @@ export default function LoginPage() {
               </Button>
             </form>
           </CardContent>
-          <CardFooter className="flex-col items-start gap-1.5 bg-muted/30 text-[11px] text-muted-foreground">
-            <p className="font-medium text-foreground/80">
-              Cuentas locales iniciales:
-            </p>
-            <div className="w-full space-y-0.5 font-mono text-[11px]">
-              <p>admin@idi-it.local · Admin123!</p>
-              <p>tecnico@idi-it.local · Tecnico123!</p>
-              <p>jefatura@idi-it.local · Jefe123!</p>
-            </div>
-          </CardFooter>
+          {(process.env.NODE_ENV !== "production" ||
+            process.env.NEXT_PUBLIC_SHOW_DEMO_USERS === "1") && (
+            <CardFooter className="flex-col items-start gap-1.5 bg-muted/30 text-[11px] text-muted-foreground">
+              <p className="font-medium text-foreground/80">
+                Cuentas locales iniciales (entorno de desarrollo):
+              </p>
+              <div className="w-full space-y-0.5 font-mono text-[11px]">
+                <p>admin@idi-it.local · Admin123!</p>
+                <p>tecnico@idi-it.local · Tecnico123!</p>
+                <p>jefatura@idi-it.local · Jefe123!</p>
+              </div>
+            </CardFooter>
+          )}
         </Card>
       </div>
     </div>

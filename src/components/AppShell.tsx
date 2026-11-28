@@ -44,7 +44,7 @@ import {
   AlertTriangle,
   type LucideIcon,
 } from "lucide-react";
-import { ROLE_LABELS } from "@/lib/constants";
+import { ROLE_LABELS } from "@shared/constants";
 import { cn, getBreadcrumbsFromPath } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {

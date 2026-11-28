@@ -29,7 +29,8 @@ import {
   Pie,
   Cell,
 } from "recharts";
-import { getCategoryLabel, getStatusMeta, formatDateES } from "@/lib/constants";
+import { getCategoryLabel, getStatusMeta, formatDateES } from "@shared/constants";
+import { apiFetch, getErrorMessage } from "@/lib/api-client";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatCard } from "@/components/shared/stat-card";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -102,26 +103,35 @@ const PIE_COLORS = ["#10b981", "#f59e0b", "#0ea5e9", "#f43f5e", "#71717a"];
 
 export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch("/api/dashboard")
-      .then((r) => r.json())
+    apiFetch<DashboardData>("/api/dashboard")
       .then((d) => {
         setData(d);
         setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch((err) => {
+        setErrorMsg(
+          getErrorMessage(
+            err,
+            "No se pudo cargar el panel principal. Verifica la conexión con PostgreSQL."
+          )
+        );
+        setLoading(false);
+      });
   }, []);
 
   if (loading) {
     return <PageLoadingSkeleton cards={4} />;
   }
 
-  if (!data) {
+  if (!data || !Array.isArray(data.byCategory) || !Array.isArray(data.byStatus)) {
     return (
       <Card className="p-6 border-rose-500/30 bg-rose-500/5 text-rose-700 dark:text-rose-400 text-sm">
-        No se pudo cargar el panel principal. Verifica la conexión con PostgreSQL.
+        {errorMsg ||
+          "No se pudo cargar el panel principal. Verifica la conexión con PostgreSQL."}
       </Card>
     );
   }
@@ -214,7 +224,6 @@ export default function DashboardPage() {
           subtext={`SLA mensual: ${data.kpis.slaComplianceMonth ?? 100}%`}
           icon={Activity}
           tone={downCount > 0 ? "danger" : "success"}
-          pulse={undefined}
           href="/monitoreo"
         />
       </div>

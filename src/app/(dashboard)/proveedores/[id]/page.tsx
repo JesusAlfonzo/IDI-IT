@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Phone, Mail, Globe, Trash2 } from "lucide-react";
-import { formatDateES } from "@/lib/constants";
+import { formatDateES } from "@shared/constants";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageLoadingSkeleton } from "@/components/shared/loading-skeleton";
 import { useConfirm } from "@/components/shared/confirm-dialog";

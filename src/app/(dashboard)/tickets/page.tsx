@@ -8,10 +8,12 @@ import {
   TICKET_PRIORITIES,
   TICKET_STATUSES,
   formatDateES,
-} from "@/lib/constants";
+} from "@shared/constants";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { PaginationBar } from "@/components/shared/pagination-bar";
+import type { PaginationMeta } from "@/shared/schemas/pagination";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -62,6 +64,9 @@ export default function TicketsPage() {
   const [priorityFilter, setPriorityFilter] = useState("ALL");
   const [slaFilter, setSlaFilter] = useState("ALL");
   const [sortBy, setSortBy] = useState("urgent");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const [pagination, setPagination] = useState<PaginationMeta | null>(null);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [resolvingTicket, setResolvingTicket] = useState<TicketRow | null>(null);
@@ -100,13 +105,21 @@ export default function TicketsPage() {
     if (priorityFilter !== "ALL") params.set("priority", priorityFilter);
     if (slaFilter !== "ALL") params.set("sla", slaFilter);
     if (sortBy) params.set("sort", sortBy);
+    params.set("page", String(page));
+    params.set("pageSize", String(pageSize));
     const res = await fetch(`/api/tickets?${params.toString()}`);
     if (res.ok) {
-      const d = await res.json();
-      setTickets(d.tickets || []);
+      const data = await res.json();
+      setTickets(data.tickets || []);
+      if (data.pagination) {
+        setPagination(data.pagination);
+        if (page > data.pagination.totalPages) {
+          setPage(data.pagination.totalPages);
+        }
+      }
     }
     setLoading(false);
-  }, [statusFilter, priorityFilter, slaFilter, sortBy]);
+  }, [statusFilter, priorityFilter, slaFilter, sortBy, page, pageSize]);
 
   useEffect(() => {
     loadTickets();
@@ -114,8 +127,9 @@ export default function TicketsPage() {
 
   useEffect(() => {
     fetch("/api/assets")
-      .then((r) => r.json())
-      .then((d) => setAssets(d.assets || []));
+      .then((r) => (r.ok ? r.json() : { assets: [] }))
+      .then((d) => setAssets(d.assets || []))
+      .catch(() => {});
   }, []);
 
   async function handleCreate(e: React.FormEvent) {
@@ -187,7 +201,10 @@ export default function TicketsPage() {
           <div className="w-full sm:w-44">
             <NativeSelect
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
             >
               <option value="ALL">Todos los estados</option>
               {TICKET_STATUSES.map((s) => (
@@ -200,7 +217,10 @@ export default function TicketsPage() {
           <div className="w-full sm:w-48">
             <NativeSelect
               value={priorityFilter}
-              onChange={(e) => setPriorityFilter(e.target.value)}
+              onChange={(e) => {
+                setPriorityFilter(e.target.value);
+                setPage(1);
+              }}
             >
               <option value="ALL">Todas las prioridades</option>
               {TICKET_PRIORITIES.map((p) => (
@@ -213,7 +233,10 @@ export default function TicketsPage() {
           <div className="w-full sm:w-48">
             <NativeSelect
               value={slaFilter}
-              onChange={(e) => setSlaFilter(e.target.value)}
+              onChange={(e) => {
+                setSlaFilter(e.target.value);
+                setPage(1);
+              }}
             >
               <option value="ALL">Todos los SLA</option>
               <option value="ATENCION">En riesgo o vencidos</option>
@@ -224,7 +247,10 @@ export default function TicketsPage() {
           <div className="w-full sm:w-56 sm:ml-auto">
             <NativeSelect
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
+              onChange={(e) => {
+                setSortBy(e.target.value);
+                setPage(1);
+              }}
             >
               <option value="urgent">Orden: Más urgentes (SLA)</option>
               <option value="recent">Orden: Más recientes</option>
@@ -252,93 +278,111 @@ export default function TicketsPage() {
             }
           />
         ) : (
-          tickets.map((t) => {
-            const prMeta = TICKET_PRIORITIES.find((p) => p.value === t.priority);
-            const stMeta = TICKET_STATUSES.find((s) => s.value === t.status);
-            const slaTone =
-              t.sla?.state === "VENCIDO"
-                ? "danger"
-                : t.sla?.state === "EN_RIESGO"
-                  ? "warning"
-                  : t.sla?.state === "CUMPLIDO"
-                    ? "success"
-                    : "info";
+          <>
+            {tickets.map((t) => {
+              const prMeta = TICKET_PRIORITIES.find((p) => p.value === t.priority);
+              const stMeta = TICKET_STATUSES.find((s) => s.value === t.status);
+              const slaTone =
+                t.sla?.state === "VENCIDO"
+                  ? "danger"
+                  : t.sla?.state === "EN_RIESGO"
+                    ? "warning"
+                    : t.sla?.state === "CUMPLIDO"
+                      ? "success"
+                      : "info";
 
-            return (
-              <Card
-                key={t.id}
-                className="p-4 flex flex-col md:flex-row md:items-start justify-between gap-4"
-              >
-                <div className="space-y-1.5 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs text-muted-foreground">
-                      {t.ticketCode}
-                    </span>
-                    <Link
-                      href={`/tickets/${t.id}`}
-                      className="font-semibold text-sm text-foreground hover:underline"
-                    >
-                      {t.title}
-                    </Link>
-                    <span
-                      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${prMeta?.color}`}
-                    >
-                      {prMeta?.label}
-                    </span>
-                    <span
-                      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${stMeta?.color}`}
-                    >
-                      {stMeta?.label}
-                    </span>
-                    {t.sla && t.sla.state !== "SIN_SLA" && (
-                      <StatusBadge
-                        tone={slaTone}
-                        pulse={t.sla.state === "VENCIDO"}
-                      >
-                        {t.sla.label}
-                      </StatusBadge>
-                    )}
-                  </div>
-                  <p className="text-xs text-muted-foreground line-clamp-2">
-                    {t.description}
-                  </p>
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground pt-0.5">
-                    <span>Reporta: {t.reporterName}</span>
-                    {t.departmentName && <span>Área: {t.departmentName}</span>}
-                    {t.asset && (
+              return (
+                <Card
+                  key={t.id}
+                  className="p-4 flex flex-col md:flex-row md:items-start justify-between gap-4"
+                >
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {t.ticketCode}
+                      </span>
                       <Link
-                        href={`/equipos/${t.asset.id}`}
-                        className="text-foreground hover:underline font-medium"
+                        href={`/tickets/${t.id}`}
+                        className="font-semibold text-sm text-foreground hover:underline"
                       >
-                        Equipo: {t.asset.assetCode} ({t.asset.name})
+                        {t.title}
                       </Link>
-                    )}
-                    <span>{formatDateES(t.createdAt)}</span>
-                  </div>
-                  {t.resolution && (
-                    <div className="mt-2 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-400">
-                      <strong>Solución:</strong> {t.resolution}
+                      <span
+                        className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${prMeta?.color}`}
+                      >
+                        {prMeta?.label}
+                      </span>
+                      <span
+                        className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${stMeta?.color}`}
+                      >
+                        {stMeta?.label}
+                      </span>
+                      {t.sla && t.sla.state !== "SIN_SLA" && (
+                        <StatusBadge
+                          tone={slaTone}
+                          pulse={t.sla.state === "VENCIDO"}
+                        >
+                          {t.sla.label}
+                        </StatusBadge>
+                      )}
                     </div>
-                  )}
-                </div>
+                    <p className="text-xs text-muted-foreground line-clamp-2">
+                      {t.description}
+                    </p>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground pt-0.5">
+                      <span>Reporta: {t.reporterName}</span>
+                      {t.departmentName && <span>Área: {t.departmentName}</span>}
+                      {t.asset && (
+                        <Link
+                          href={`/equipos/${t.asset.id}`}
+                          className="text-foreground hover:underline font-medium"
+                        >
+                          Equipo: {t.asset.assetCode} ({t.asset.name})
+                        </Link>
+                      )}
+                      <span>{formatDateES(t.createdAt)}</span>
+                    </div>
+                    {t.resolution && (
+                      <div className="mt-2 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-400">
+                        <strong>Solución:</strong> {t.resolution}
+                      </div>
+                    )}
+                  </div>
 
-                {t.status !== "RESUELTO" && t.status !== "CERRADO" && (
-                  <Button
-                    size="xs"
-                    onClick={() => {
-                      setResolvingTicket(t);
-                      setResolutionText("");
-                      setConvertToMaint(Boolean(t.asset));
-                    }}
-                    className="shrink-0"
-                  >
-                    <CheckCircle2 className="size-3.5" />
-                    Resolver
-                  </Button>
-                )}
+                  {t.status !== "RESUELTO" && t.status !== "CERRADO" && (
+                    <Button
+                      size="xs"
+                      onClick={() => {
+                        setResolvingTicket(t);
+                        setResolutionText("");
+                        setConvertToMaint(Boolean(t.asset));
+                      }}
+                      className="shrink-0"
+                    >
+                      <CheckCircle2 className="size-3.5" />
+                      Resolver
+                    </Button>
+                  )}
+                </Card>
+              );
+            })}
+            {pagination && pagination.total > 0 && (
+              <Card className="overflow-hidden [&>div]:border-t-0">
+                <PaginationBar
+                  page={pagination.page}
+                  pageSize={pagination.pageSize}
+                  total={pagination.total}
+                  totalPages={pagination.totalPages}
+                  onPageChange={setPage}
+                  onPageSizeChange={(size) => {
+                    setPageSize(size);
+                    setPage(1);
+                  }}
+                  itemLabel="tickets"
+                />
               </Card>
-            );
-          })
+            )}
+          </>
         )}
       </div>
 

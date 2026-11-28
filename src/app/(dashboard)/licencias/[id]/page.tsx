@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Eye, RefreshCw, Plus, Trash2, Unlock } from "lucide-react";
-import { formatDateES } from "@/lib/constants";
+import { formatDateES } from "@shared/constants";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageLoadingSkeleton } from "@/components/shared/loading-skeleton";
 import { useConfirm } from "@/components/shared/confirm-dialog";
@@ -55,6 +55,8 @@ export default function LicenciaDetailPage() {
   const router = useRouter();
   const confirm = useConfirm();
   const [lic, setLic] = useState<LicenseDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [assets, setAssets] = useState<
     { id: number; assetCode: string; name: string }[]
   >([]);
@@ -68,18 +70,31 @@ export default function LicenciaDetailPage() {
   const [needUnlock, setNeedUnlock] = useState(false);
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/licenses/${params.id}`);
-    if (res.ok) setLic((await res.json()).license);
+    try {
+      const res = await fetch(`/api/licenses/${params.id}`);
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setLic(d.license);
+      } else {
+        setErrorMsg(d.error || "Licencia no encontrada.");
+      }
+    } catch {
+      setErrorMsg("No se pudo conectar con el servidor.");
+    } finally {
+      setLoading(false);
+    }
   }, [params.id]);
 
   useEffect(() => {
     load();
     fetch("/api/assets")
-      .then((r) => r.json())
-      .then((d) => setAssets(d.assets || []));
+      .then((r) => (r.ok ? r.json() : { assets: [] }))
+      .then((d) => setAssets(d.assets || []))
+      .catch(() => {});
     fetch("/api/organization/employees")
-      .then((r) => r.json())
-      .then((d) => setEmployees(d.employees || []));
+      .then((r) => (r.ok ? r.json() : { employees: [] }))
+      .then((d) => setEmployees(d.employees || []))
+      .catch(() => {});
   }, [load]);
 
   async function handleAssign(e: React.FormEvent) {
@@ -129,11 +144,16 @@ export default function LicenciaDetailPage() {
 
   async function handleRelease(seatId: number) {
     if (!lic) return;
-    await fetch(`/api/licenses/${lic.id}/seats`, {
+    const res = await fetch(`/api/licenses/${lic.id}/seats`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ seatId }),
     });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      toast.error(d.error || "No se pudo liberar el puesto.");
+      return;
+    }
     toast.success("Puesto liberado");
     load();
   }
@@ -147,11 +167,16 @@ export default function LicenciaDetailPage() {
       confirmText: "Avanzar ciclo",
     });
     if (!ok) return;
-    await fetch(`/api/licenses/${lic.id}`, {
+    const res = await fetch(`/api/licenses/${lic.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "renew" }),
     });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      toast.error(d.error || "No se pudo renovar la licencia.");
+      return;
+    }
     toast.success("Ciclo de renovación actualizado");
     load();
   }
@@ -163,10 +188,12 @@ export default function LicenciaDetailPage() {
       setNeedUnlock(true);
       return;
     }
+    const d = await res.json().catch(() => ({}));
     if (res.ok) {
-      const d = await res.json();
       setRevealedKey(d.licenseKey);
       setTimeout(() => setRevealedKey(null), 30_000);
+    } else {
+      toast.error(d.error || "No se pudo revelar la clave de licencia.");
     }
   }
 
@@ -203,7 +230,13 @@ export default function LicenciaDetailPage() {
     }
   }
 
-  if (!lic) return <PageLoadingSkeleton cards={0} />;
+  if (loading) return <PageLoadingSkeleton cards={0} />;
+  if (!lic)
+    return (
+      <Card className="p-6 text-sm text-destructive">
+        {errorMsg || "Licencia no encontrada."}
+      </Card>
+    );
   const activeSeats = lic.seats.filter((s) => !s.releasedAt);
 
   return (

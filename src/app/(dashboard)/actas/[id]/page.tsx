@@ -3,7 +3,8 @@
 import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { Printer, Server } from "lucide-react";
-import { getCategoryLabel, formatDateES } from "@/lib/constants";
+import { getCategoryLabel, formatDateES } from "@shared/constants";
+import { apiFetch, getErrorMessage } from "@/lib/api-client";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageLoadingSkeleton } from "@/components/shared/loading-skeleton";
 import { Card } from "@/components/ui/card";
@@ -38,22 +39,27 @@ interface ActaDetail {
 export default function ActaDetailPage() {
   const params = useParams<{ id: string }>();
   const [acta, setActa] = useState<ActaDetail | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch(`/api/assignments/${params.id}`)
-      .then((r) => r.json())
+    apiFetch<{ assignment: ActaDetail }>(`/api/assignments/${params.id}`)
       .then((d) => {
         setActa(d.assignment || null);
         setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch((err) => {
+        setErrorMsg(getErrorMessage(err, "Acta no encontrada."));
+        setLoading(false);
+      });
   }, [params.id]);
 
   if (loading) return <PageLoadingSkeleton cards={0} />;
   if (!acta)
     return (
-      <Card className="p-6 text-sm text-destructive">Acta no encontrada.</Card>
+      <Card className="p-6 text-sm text-destructive">
+        {errorMsg || "Acta no encontrada."}
+      </Card>
     );
 
   return (

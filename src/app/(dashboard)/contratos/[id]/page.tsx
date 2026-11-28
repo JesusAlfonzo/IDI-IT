@@ -4,7 +4,7 @@ import React, { useEffect, useState, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Upload, RefreshCw, Trash2, FileText, ExternalLink } from "lucide-react";
-import { formatDateES } from "@/lib/constants";
+import { formatDateES } from "@shared/constants";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageLoadingSkeleton } from "@/components/shared/loading-skeleton";
 import { useConfirm } from "@/components/shared/confirm-dialog";
@@ -49,11 +49,24 @@ export default function ContratoDetailPage() {
   const router = useRouter();
   const confirm = useConfirm();
   const [contract, setContract] = useState<ContractDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/contracts/${params.id}`);
-    if (res.ok) setContract((await res.json()).contract);
+    try {
+      const res = await fetch(`/api/contracts/${params.id}`);
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setContract(d.contract);
+      } else {
+        setErrorMsg(d.error || "Contrato no encontrado.");
+      }
+    } catch {
+      setErrorMsg("No se pudo conectar con el servidor.");
+    } finally {
+      setLoading(false);
+    }
   }, [params.id]);
 
   useEffect(() => {
@@ -89,11 +102,16 @@ export default function ContratoDetailPage() {
       confirmText: "Avanzar período",
     });
     if (!ok) return;
-    await fetch(`/api/contracts/${contract.id}`, {
+    const res = await fetch(`/api/contracts/${contract.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "renew" }),
     });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      toast.error(d.error || "No se pudo renovar el contrato.");
+      return;
+    }
     toast.success("Contrato renovado");
     load();
   }
@@ -107,10 +125,15 @@ export default function ContratoDetailPage() {
       destructive: true,
     });
     if (!ok) return;
-    await fetch(
+    const res = await fetch(
       `/api/contracts/${contract.id}/attachments?attachmentId=${attId}`,
       { method: "DELETE" }
     );
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      toast.error(d.error || "No se pudo eliminar el anexo.");
+      return;
+    }
     toast.success("Adjunto eliminado");
     load();
   }
@@ -130,10 +153,19 @@ export default function ContratoDetailPage() {
     if (r.ok) {
       toast.success("Contrato eliminado");
       router.push("/contratos");
+    } else {
+      const d = await r.json().catch(() => ({}));
+      toast.error(d.error || "No se pudo eliminar el contrato.");
     }
   }
 
-  if (!contract) return <PageLoadingSkeleton cards={0} />;
+  if (loading) return <PageLoadingSkeleton cards={0} />;
+  if (!contract)
+    return (
+      <Card className="p-6 text-sm text-destructive">
+        {errorMsg || "Contrato no encontrado."}
+      </Card>
+    );
 
   return (
     <div className="space-y-6">

@@ -3,7 +3,7 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { toast } from "sonner";
 import { UserPlus, Database, Zap } from "lucide-react";
-import { ROLE_LABELS, formatDateES } from "@/lib/constants";
+import { ROLE_LABELS, formatDateES } from "@shared/constants";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -43,16 +43,20 @@ export default function UsuariosPage() {
   const [error, setError] = useState("");
 
   const loadData = useCallback(async () => {
-    const [uRes, hRes] = await Promise.all([
-      fetch("/api/users"),
-      fetch("/api/health"),
-    ]);
-    if (uRes.ok) {
-      const d = await uRes.json();
-      setUsers(d.users || []);
+    try {
+      const [uRes, hRes] = await Promise.all([
+        fetch("/api/users"),
+        fetch("/api/health"),
+      ]);
+      if (uRes.ok) {
+        const d = await uRes.json();
+        setUsers(d.users || []);
+      }
+      const h = await hRes.json().catch(() => null);
+      if (h) setHealth(h);
+    } catch {
+      toast.error("No se pudo verificar el estado de usuarios y servicios.");
     }
-    const h = await hRes.json();
-    setHealth(h);
   }, []);
 
   useEffect(() => {
@@ -103,12 +107,20 @@ export default function UsuariosPage() {
           health && (
             <>
               <StatusBadge
-                tone={health.postgres === "online" ? "success" : "danger"}
+                tone={
+                  health.postgres === "ok" || health.postgres === "online"
+                    ? "success"
+                    : "danger"
+                }
               >
                 <Database className="size-3" /> PG: {health.postgres}
               </StatusBadge>
               <StatusBadge
-                tone={health.redis === "online" ? "info" : "neutral"}
+                tone={
+                  health.redis === "ok" || health.redis === "online"
+                    ? "info"
+                    : "neutral"
+                }
               >
                 <Zap className="size-3" /> Redis: {health.redis}
               </StatusBadge>

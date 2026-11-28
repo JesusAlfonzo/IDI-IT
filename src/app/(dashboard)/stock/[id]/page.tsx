@@ -42,21 +42,38 @@ interface StockDetail {
 export default function StockItemDetailPage() {
   const params = useParams<{ id: string }>();
   const [item, setItem] = useState<StockDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [chart, setChart] = useState<
     { label: string; salidas: number; entradas: number }[]
   >([]);
 
   useEffect(() => {
     fetch(`/api/stock/items/${params.id}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!d) return;
+      .then(async (r) => {
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          setErrorMsg(d.error || "Artículo de stock no encontrado.");
+          setLoading(false);
+          return;
+        }
         setItem(d.item);
         setChart(d.consumption6m || []);
+        setLoading(false);
+      })
+      .catch(() => {
+        setErrorMsg("No se pudo conectar con el servidor.");
+        setLoading(false);
       });
   }, [params.id]);
 
-  if (!item) return <PageLoadingSkeleton cards={0} />;
+  if (loading) return <PageLoadingSkeleton cards={0} />;
+  if (!item)
+    return (
+      <Card className="p-6 text-sm text-destructive">
+        {errorMsg || "Artículo de stock no encontrado."}
+      </Card>
+    );
 
   return (
     <div className="space-y-6">

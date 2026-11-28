@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { BookOpen, Plus, Search, Pin, ThumbsUp, Paperclip } from "lucide-react";
-import { KB_CATEGORIES } from "@/lib/constants";
+import { KB_CATEGORIES } from "@shared/constants";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageLoadingSkeleton } from "@/components/shared/loading-skeleton";

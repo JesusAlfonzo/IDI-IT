@@ -13,7 +13,7 @@ import {
   AlertTriangle,
   BookOpen,
 } from "lucide-react";
-import { TICKET_PRIORITIES, TICKET_STATUSES } from "@/lib/constants";
+import { TICKET_PRIORITIES, TICKET_STATUSES } from "@shared/constants";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { PageLoadingSkeleton } from "@/components/shared/loading-skeleton";

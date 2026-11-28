@@ -13,7 +13,7 @@ import {
   Mail,
   Download,
 } from "lucide-react";
-import { REPORT_TYPES, formatDateES } from "@/lib/constants";
+import { REPORT_TYPES, formatDateES } from "@shared/constants";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageLoadingSkeleton } from "@/components/shared/loading-skeleton";

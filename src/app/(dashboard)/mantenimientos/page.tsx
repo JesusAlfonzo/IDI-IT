@@ -10,7 +10,7 @@ import {
   MAINTENANCE_TYPES,
   MAINTENANCE_STATUSES,
   formatDateES,
-} from "@/lib/constants";
+} from "@shared/constants";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageLoadingSkeleton } from "@/components/shared/loading-skeleton";
@@ -98,15 +98,17 @@ function MantenimientosContent() {
 
   useEffect(() => {
     fetch("/api/assets")
-      .then((r) => r.json())
-      .then((d) => setAssets(d.assets || []));
+      .then((r) => (r.ok ? r.json() : { assets: [] }))
+      .then((d) => setAssets(d.assets || []))
+      .catch(() => {});
     fetch("/api/stock/items")
       .then((r) => (r.ok ? r.json() : { items: [], locations: [] }))
       .then((d) => {
         setStockItems(d.items || []);
         setStockLocations(d.locations || []);
         if (d.locations?.[0]) setStockLocId(String(d.locations[0].id));
-      });
+      })
+      .catch(() => {});
   }, []);
 
   async function handleCreate(e: React.FormEvent) {
