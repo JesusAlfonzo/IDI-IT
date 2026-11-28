@@ -6,7 +6,7 @@ import {
   hashAgentToken,
   verifyAgentTokenHash,
   detectAgentAnomalies,
-} from "../src/lib/agent";
+} from "@server/services/agent";
 
 test("isMeaningfulSerial descarta seriales basura de fábrica y acepta reales", () => {
   assert.equal(isMeaningfulSerial("To Be Filled By O.E.M."), false);

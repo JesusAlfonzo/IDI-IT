@@ -4,7 +4,7 @@ import {
   computeContractNoticeDeadline,
   shouldTriggerThresholdAlert,
   generateIcsCalendar,
-} from "../src/lib/renewals";
+} from "@server/jobs/renewals";
 
 test("computeContractNoticeDeadline resta exactamente los días de preaviso", () => {
   const end = new Date("2026-12-31T00:00:00Z");

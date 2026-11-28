@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { computeDueDate, evaluateTicketSla } from "../src/lib/sla";
-import { DEFAULT_BUSINESS_HOURS } from "../src/lib/settings";
+import { computeDueDate, evaluateTicketSla } from "@server/services/sla";
+import { DEFAULT_BUSINESS_HOURS } from "@server/config/settings";
 
 test("Ticket MEDIA creado viernes 16:00 salta fin de semana en horario laboral L-V 8-17", () => {
   // Viernes 2026-11-27 16:00 hora local

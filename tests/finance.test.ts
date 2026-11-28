@@ -4,7 +4,7 @@ import {
   annualizeAmount,
   emptyCurrencyTotals,
   addCost,
-} from "../src/lib/finance";
+} from "@server/services/finance";
 
 test("annualizeAmount anualiza ciclos y filtra pagos únicos por año", () => {
   assert.equal(annualizeAmount(100, "MENSUAL"), 1200);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { computeAuditDiff } from "../src/lib/audit";
+import { computeAuditDiff } from "@server/security/audit";
 
 test("computeAuditDiff detecta solo campos modificados y oculta secretos", () => {
   const diff = computeAuditDiff(

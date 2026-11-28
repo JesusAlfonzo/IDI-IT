@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canAccessVaultItem } from "../src/lib/vault";
+import { canAccessVaultItem } from "@server/security/vault";
 import {
   generatePassword,
   evaluatePasswordStrength,

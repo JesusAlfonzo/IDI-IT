@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import net from "net";
-import { nextHostTransition, tcpCheck } from "../src/lib/monitor";
+import { nextHostTransition, tcpCheck } from "@server/jobs/monitor";
 
 test("nextHostTransition marca DOWN solo tras alcanzar el umbral de 3 fallos y recupera en 1 exito", () => {
   const f1 = nextHostTransition("UP", 0, false, 3);

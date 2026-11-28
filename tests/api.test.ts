@@ -6,7 +6,7 @@ import {
   getCategoryLabel,
   getStatusMeta,
   formatDateES,
-} from "../src/lib/constants";
+} from "@shared/constants";
 
 test("ASSET_CATEGORIES covers all core IT categories", () => {
   const values = ASSET_CATEGORIES.map((c) => c.value);

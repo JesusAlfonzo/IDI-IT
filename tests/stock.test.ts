@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { computeNewLevels, totalQuantity } from "../src/lib/stock";
+import { computeNewLevels, totalQuantity } from "@server/services/stock";
 
 test("computeNewLevels bloquea salidas que dejarían existencias negativas", () => {
   assert.throws(

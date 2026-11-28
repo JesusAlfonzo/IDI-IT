@@ -7,7 +7,7 @@ import {
   encryptSecretWithKey,
   decryptSecretWithKey,
   isEncryptedPayload,
-} from "../src/lib/crypto";
+} from "@server/security/crypto";
 
 test("encryptSecret y decryptSecret hacen ida y vuelta segura con AES-256-GCM", () => {
   const secret = "7123456789:AAH_super_secret_telegram_token";

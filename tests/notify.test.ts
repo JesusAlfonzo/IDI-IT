@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isInQuietHours, formatTelegramMessage } from "../src/lib/notify";
+import { isInQuietHours, formatTelegramMessage } from "@server/jobs/notify";
 
 test("isInQuietHours respeta rangos nocturnos que cruzan medianoche", () => {
   const quiet = { enabled: true, startHour: 22, endHour: 7 };

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseCidr24, classifySubnetCells } from "../src/lib/ipam";
+import { parseCidr24, classifySubnetCells } from "@server/services/ipam";
 
 test("parseCidr24 valida prefijos /24 correctamente", () => {
   assert.deepEqual(parseCidr24("192.168.1.0/24"), {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { evaluateLicenseSeats, advanceRenewalDate } from "../src/lib/licenses";
+import { evaluateLicenseSeats, advanceRenewalDate } from "@server/services/licenses";
 
 test("evaluateLicenseSeats calcula puestos disponibles y detecta exceso", () => {
   const normal = evaluateLicenseSeats(25, 22);
