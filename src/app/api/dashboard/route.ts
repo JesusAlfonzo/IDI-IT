@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { redis, getCachedJson, setCachedJson, DASHBOARD_CACHE_KEY } from "@/lib/redis";
-import { requireAuth } from "@/lib/auth";
-import { evaluateTicketSla } from "@/lib/sla";
-import { collectRenewals } from "@/lib/renewals";
-import { totalQuantity } from "@/lib/stock";
-import { buildAnnualCostSummary } from "@/lib/finance";
+import { prisma } from "@server/db/prisma";
+import { redis, getCachedJson, setCachedJson, DASHBOARD_CACHE_KEY } from "@server/db/redis";
+import { requireAuth } from "@server/security/auth";
+import { evaluateTicketSla } from "@server/services/sla";
+import { collectRenewals } from "@server/jobs/renewals";
+import { totalQuantity } from "@server/services/stock";
+import { buildAnnualCostSummary } from "@server/services/finance";
 
 export async function GET() {
   const { error } = await requireAuth();

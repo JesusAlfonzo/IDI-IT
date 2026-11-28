@@ -1,96 +1,63 @@
-import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
-import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/auth";
-import { invalidateCache, DASHBOARD_CACHE_KEY } from "@/lib/redis";
-import { logAudit } from "@/lib/audit";
-import { computeTicketDeadlines, evaluateTicketSla } from "@/lib/sla";
-import { registerMovement } from "@/lib/stock";
+import { NextResponse } from "next/server";
+import { prisma } from "@server/db/prisma";
+import { invalidateCache, DASHBOARD_CACHE_KEY } from "@server/db/redis";
+import { logAudit } from "@server/security/audit";
+import { computeTicketDeadlines, evaluateTicketSla } from "@server/services/sla";
+import { registerMovement } from "@server/services/stock";
+import { updateTicketSchema } from "@/shared/schemas/tickets";
+import {
+  AppError,
+  parseJsonBody,
+  requireIntParam,
+  withApiHandler,
+} from "@/server/http/api-handler";
 
-const updateTicketSchema = z.object({
-  status: z.enum(["ABIERTO", "EN_PROGRESO", "RESUELTO", "CERRADO"]).optional(),
-  priority: z.enum(["BAJA", "MEDIA", "ALTA", "CRITICA"]).optional(),
-  assignedToId: z.coerce.number().int().positive().optional().nullable(),
-  resolution: z.string().trim().optional().nullable(),
-  convertToMaintenance: z.boolean().optional(),
-  stockUsed: z
-    .array(
-      z.object({
-        itemId: z.coerce.number().int().positive(),
-        locationId: z.coerce.number().int().positive(),
-        quantity: z.coerce.number().int().positive(),
-      })
-    )
-    .optional(),
-});
+export const GET = withApiHandler<{ params: Promise<{ id: string }> }>(
+  { name: "tickets.id.get" },
+  async ({ context }) => {
+    const { id } = await context.params;
+    const ticketId = requireIntParam(id, "ID de ticket");
 
-export async function GET(
-  _req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
-  const { error } = await requireAuth();
-  if (error) return error;
-
-  const { id } = await context.params;
-  const ticketId = Number(id);
-  if (Number.isNaN(ticketId)) {
-    return NextResponse.json({ error: "ID inválido" }, { status: 400 });
-  }
-
-  const ticket = await prisma.ticket.findUnique({
-    where: { id: ticketId },
-    include: {
-      asset: { select: { id: true, assetCode: true, name: true, category: true } },
-      assignedTo: { select: { id: true, name: true, email: true } },
-      events: { orderBy: { createdAt: "asc" } },
-      stockMovements: {
-        include: {
-          item: { select: { id: true, sku: true, name: true, unit: true } },
-          location: { select: { id: true, name: true } },
+    const ticket = await prisma.ticket.findUnique({
+      where: { id: ticketId },
+      include: {
+        asset: {
+          select: { id: true, assetCode: true, name: true, category: true },
         },
-        orderBy: { createdAt: "desc" },
+        assignedTo: { select: { id: true, name: true, email: true } },
+        events: { orderBy: { createdAt: "asc" } },
+        stockMovements: {
+          include: {
+            item: { select: { id: true, sku: true, name: true, unit: true } },
+            location: { select: { id: true, name: true } },
+          },
+          orderBy: { createdAt: "desc" },
+        },
       },
-    },
-  });
+    });
 
-  if (!ticket) {
-    return NextResponse.json({ error: "Ticket no encontrado" }, { status: 404 });
+    if (!ticket) {
+      throw new AppError("Ticket no encontrado", 404, "NOT_FOUND");
+    }
+
+    return NextResponse.json({
+      ticket: { ...ticket, sla: evaluateTicketSla(ticket) },
+    });
   }
+);
 
-  return NextResponse.json({
-    ticket: { ...ticket, sla: evaluateTicketSla(ticket) },
-  });
-}
+export const PATCH = withApiHandler<{ params: Promise<{ id: string }> }>(
+  { name: "tickets.id.patch", roles: ["ADMIN", "TECH"] },
+  async ({ req, context, session }) => {
+    const { id } = await context.params;
+    const ticketId = requireIntParam(id, "ID de ticket");
 
-export async function PATCH(
-  req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
-  const { session, error } = await requireAuth(["ADMIN", "TECH"]);
-  if (error) return error;
-
-  const { id } = await context.params;
-  const ticketId = Number(id);
-  if (Number.isNaN(ticketId)) {
-    return NextResponse.json({ error: "ID inválido" }, { status: 400 });
-  }
-
-  try {
     const existing = await prisma.ticket.findUnique({ where: { id: ticketId } });
     if (!existing) {
-      return NextResponse.json({ error: "Ticket no encontrado" }, { status: 404 });
+      throw new AppError("Ticket no encontrado", 404, "NOT_FOUND");
     }
 
-    const body = await req.json();
-    const parsed = updateTicketSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || "Datos inválidos" },
-        { status: 400 }
-      );
-    }
-
-    const d = parsed.data;
+    const d = await parseJsonBody(req, updateTicketSchema);
     const now = new Date();
     const data: Record<string, unknown> = {};
     const eventsToCreate: { type: string; message: string }[] = [];
@@ -117,7 +84,10 @@ export async function PATCH(
 
     if (d.priority !== undefined && d.priority !== existing.priority) {
       data.priority = d.priority;
-      const deadlines = await computeTicketDeadlines(d.priority, existing.createdAt);
+      const deadlines = await computeTicketDeadlines(
+        d.priority,
+        existing.createdAt
+      );
       data.responseDueAt = deadlines.responseDueAt;
       data.resolutionDueAt = deadlines.resolutionDueAt;
       eventsToCreate.push({
@@ -159,18 +129,28 @@ export async function PATCH(
 
     if (d.stockUsed && d.stockUsed.length > 0) {
       for (const su of d.stockUsed) {
-        await registerMovement(
-          {
-            itemId: su.itemId,
-            locationId: su.locationId,
-            quantity: su.quantity,
-            type: "SALIDA",
-            ticketId: ticket.id,
-            assetId: ticket.assetId || null,
-            notes: `Usado en ticket ${ticket.ticketCode}`,
-          },
-          session
-        );
+        try {
+          await registerMovement(
+            {
+              itemId: su.itemId,
+              locationId: su.locationId,
+              quantity: su.quantity,
+              type: "SALIDA",
+              ticketId: ticket.id,
+              assetId: ticket.assetId || null,
+              notes: `Usado en ticket ${ticket.ticketCode}`,
+            },
+            session
+          );
+        } catch (err) {
+          throw new AppError(
+            err instanceof Error
+              ? err.message
+              : "No se pudo descontar el repuesto del stock.",
+            400,
+            "VALIDATION_ERROR"
+          );
+        }
       }
     }
 
@@ -192,7 +172,10 @@ export async function PATCH(
 
     await logAudit({
       session,
-      action: d.status !== undefined && d.status !== existing.status ? "STATUS_CHANGE" : "UPDATE",
+      action:
+        d.status !== undefined && d.status !== existing.status
+          ? "STATUS_CHANGE"
+          : "UPDATE",
       entity: "Ticket",
       entityId: ticket.id,
       entityLabel: `${ticket.ticketCode} ${ticket.title}`,
@@ -212,32 +195,24 @@ export async function PATCH(
     });
 
     await invalidateCache(DASHBOARD_CACHE_KEY);
-    return NextResponse.json({ ticket: { ...ticket, sla: evaluateTicketSla(ticket, now) } });
-  } catch (err) {
-    console.error("Update ticket error:", err);
-    return NextResponse.json(
-      { error: "No se pudo actualizar el ticket." },
-      { status: 500 }
-    );
+    return NextResponse.json({
+      ticket: { ...ticket, sla: evaluateTicketSla(ticket, now) },
+    });
   }
-}
+);
 
-export async function DELETE(
-  req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
-  const { session, error } = await requireAuth(["ADMIN"]);
-  if (error) return error;
+export const DELETE = withApiHandler<{ params: Promise<{ id: string }> }>(
+  { name: "tickets.id.delete", roles: ["ADMIN"] },
+  async ({ req, context, session }) => {
+    const { id } = await context.params;
+    const ticketId = requireIntParam(id, "ID de ticket");
 
-  const { id } = await context.params;
-  const ticketId = Number(id);
-  if (Number.isNaN(ticketId)) {
-    return NextResponse.json({ error: "ID inválido" }, { status: 400 });
-  }
+    const existing = await prisma.ticket.findUnique({ where: { id: ticketId } });
+    if (!existing) {
+      throw new AppError("Ticket no encontrado", 404, "NOT_FOUND");
+    }
 
-  const existing = await prisma.ticket.findUnique({ where: { id: ticketId } });
-  await prisma.ticket.delete({ where: { id: ticketId } });
-  if (existing) {
+    await prisma.ticket.delete({ where: { id: ticketId } });
     await logAudit({
       session,
       action: "DELETE",
@@ -246,7 +221,7 @@ export async function DELETE(
       entityLabel: `${existing.ticketCode} ${existing.title}`,
       req,
     });
+    await invalidateCache(DASHBOARD_CACHE_KEY);
+    return NextResponse.json({ ok: true });
   }
-  await invalidateCache(DASHBOARD_CACHE_KEY);
-  return NextResponse.json({ ok: true });
-}
+);

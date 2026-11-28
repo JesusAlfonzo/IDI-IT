@@ -1,22 +1,16 @@
-import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
-import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/auth";
-import { invalidateCache, DASHBOARD_CACHE_KEY } from "@/lib/redis";
-import { logAudit } from "@/lib/audit";
-import { computeTicketDeadlines, evaluateTicketSla } from "@/lib/sla";
-import { notify } from "@/lib/notify";
+import { NextResponse } from "next/server";
+import { prisma } from "@server/db/prisma";
+import { invalidateCache, DASHBOARD_CACHE_KEY } from "@server/db/redis";
+import { logAudit } from "@server/security/audit";
+import { computeTicketDeadlines, evaluateTicketSla } from "@server/services/sla";
+import { notify } from "@server/jobs/notify";
+import { createTicketSchema } from "@/shared/schemas/tickets";
+import {
+  buildPaginationMeta,
+  parseOptionalPagination,
+} from "@/shared/schemas/pagination";
+import { parseJsonBody, withApiHandler } from "@/server/http/api-handler";
 import type { Prisma, TicketPriority, TicketStatus } from "@prisma/client";
-
-const ticketSchema = z.object({
-  assetId: z.coerce.number().int().positive().optional().nullable(),
-  reporterName: z.string().trim().min(2, "Nombre de quien reporta es requerido"),
-  departmentName: z.string().trim().optional().nullable(),
-  title: z.string().trim().min(3, "Título de la falla requerido"),
-  description: z.string().trim().min(3, "Describe el problema"),
-  priority: z.enum(["BAJA", "MEDIA", "ALTA", "CRITICA"]).default("MEDIA"),
-  assignedToId: z.coerce.number().int().positive().optional().nullable(),
-});
 
 async function generateTicketCode(): Promise<string> {
   const count = await prisma.ticket.count();
@@ -29,15 +23,13 @@ async function generateTicketCode(): Promise<string> {
   }
 }
 
-export async function GET(req: NextRequest) {
-  const { error } = await requireAuth();
-  if (error) return error;
-
+export const GET = withApiHandler({ name: "tickets.get" }, async ({ req }) => {
   const { searchParams } = new URL(req.url);
   const status = searchParams.get("status") as TicketStatus | null;
   const priority = searchParams.get("priority") as TicketPriority | null;
-  const slaFilter = searchParams.get("sla"); // EN_RIESGO | VENCIDO | ATENCION
-  const sort = searchParams.get("sort"); // urgent | recent
+  const slaFilter = searchParams.get("sla");
+  const sort = searchParams.get("sort");
+  const pag = parseOptionalPagination(searchParams, 25, 100);
 
   const where: Prisma.TicketWhereInput = {};
   if (status && status !== ("ALL" as unknown as TicketStatus)) where.status = status;
@@ -87,24 +79,22 @@ export async function GET(req: NextRequest) {
     });
   }
 
+  if (pag.enabled) {
+    const total = enriched.length;
+    const paged = enriched.slice(pag.skip, pag.skip + pag.pageSize);
+    return NextResponse.json({
+      tickets: paged,
+      pagination: buildPaginationMeta(total, pag.page, pag.pageSize),
+    });
+  }
+
   return NextResponse.json({ tickets: enriched });
-}
+});
 
-export async function POST(req: NextRequest) {
-  const { session, error } = await requireAuth(["ADMIN", "TECH"]);
-  if (error) return error;
-
-  try {
-    const body = await req.json();
-    const parsed = ticketSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || "Datos inválidos" },
-        { status: 400 }
-      );
-    }
-
-    const d = parsed.data;
+export const POST = withApiHandler(
+  { name: "tickets.post", roles: ["ADMIN", "TECH"] },
+  async ({ req, session }) => {
+    const d = await parseJsonBody(req, createTicketSchema);
     const now = new Date();
     const [ticketCode, deadlines] = await Promise.all([
       generateTicketCode(),
@@ -169,11 +159,5 @@ export async function POST(req: NextRequest) {
       { ticket: { ...ticket, sla: evaluateTicketSla(ticket, now) } },
       { status: 201 }
     );
-  } catch (err) {
-    console.error("Create ticket error:", err);
-    return NextResponse.json(
-      { error: "No se pudo crear el ticket." },
-      { status: 500 }
-    );
   }
-}
+);

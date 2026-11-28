@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth";
-import { scanSubnet } from "@/lib/ipam";
-import { logAudit } from "@/lib/audit";
+import { requireAuth } from "@server/security/auth";
+import { scanSubnet } from "@server/services/ipam";
+import { logAudit } from "@server/security/audit";
 
 export async function POST(
   req: NextRequest,

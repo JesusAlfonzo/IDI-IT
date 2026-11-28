@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
-import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/auth";
-import { redis } from "@/lib/redis";
-import { getSettingRaw } from "@/lib/settings";
+import { prisma } from "@server/db/prisma";
+import { requireAuth } from "@server/security/auth";
+import { redis } from "@server/db/redis";
+import { getSettingRaw } from "@server/config/settings";
 
 export async function GET() {
   const { session, error } = await requireAuth();

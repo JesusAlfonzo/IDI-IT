@@ -1,20 +1,20 @@
-import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth";
-import { lockVault } from "@/lib/vault";
-import { logAudit } from "@/lib/audit";
+import { NextResponse } from "next/server";
+import { lockVault } from "@server/security/vault";
+import { logAudit } from "@server/security/audit";
+import { withApiHandler } from "@/server/http/api-handler";
 
-export async function POST(req: NextRequest) {
-  const { session, error } = await requireAuth(["ADMIN", "TECH"]);
-  if (error) return error;
+export const POST = withApiHandler(
+  { name: "vault.lock", roles: ["ADMIN", "TECH"] },
+  async ({ req, session }) => {
+    await lockVault(session);
+    await logAudit({
+      session,
+      action: "VAULT_LOCK",
+      entity: "Vault",
+      entityLabel: "Bloqueo manual de bóveda",
+      req,
+    });
 
-  await lockVault(session);
-  await logAudit({
-    session,
-    action: "VAULT_LOCK",
-    entity: "Vault",
-    entityLabel: "Bloqueo manual de bóveda",
-    req,
-  });
-
-  return NextResponse.json({ ok: true, unlocked: false });
-}
+    return NextResponse.json({ ok: true, unlocked: false });
+  }
+);

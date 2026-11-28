@@ -1,157 +1,113 @@
-import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
-import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/auth";
-import { logAudit } from "@/lib/audit";
-import { invalidateCache, DASHBOARD_CACHE_KEY } from "@/lib/redis";
+import { NextResponse } from "next/server";
+import { prisma } from "@server/db/prisma";
+import { logAudit } from "@server/security/audit";
+import { invalidateCache, DASHBOARD_CACHE_KEY } from "@server/db/redis";
+import { updateAssetSchema } from "@/shared/schemas/assets";
+import {
+  AppError,
+  parseJsonBody,
+  parseOptionalDate,
+  requireIntParam,
+  withApiHandler,
+} from "@/server/http/api-handler";
 
-const updateAssetSchema = z.object({
-  name: z.string().trim().min(2).optional(),
-  category: z
-    .enum(["COMPUTADORA", "SERVIDOR", "RED", "PERIFERICO", "TELEFONIA_IP", "OTRO"])
-    .optional(),
-  subcategory: z.string().trim().min(1).optional(),
-  brand: z.string().trim().optional().nullable(),
-  model: z.string().trim().optional().nullable(),
-  serialNumber: z.string().trim().optional().nullable(),
-  status: z
-    .enum(["OPERATIVO", "EN_MANTENIMIENTO", "EN_ALMACEN", "DANADO", "DADO_DE_BAJA"])
-    .optional(),
-  location: z.string().trim().optional().nullable(),
-  departmentId: z.coerce.number().int().positive().optional().nullable(),
-  assignedEmployeeId: z.coerce.number().int().positive().optional().nullable(),
-  specs: z.record(z.string(), z.any()).optional(),
-  purchaseDate: z.string().optional().nullable(),
-  warrantyExpiry: z.string().optional().nullable(),
-  supplier: z.string().trim().optional().nullable(),
-  supplierId: z.coerce.number().int().positive().optional().nullable(),
-  purchaseCost: z.coerce.number().nonnegative().optional().nullable(),
-  currency: z.enum(["USD", "Bs"]).optional(),
-  notes: z.string().trim().optional().nullable(),
-  monitorEnabled: z.boolean().optional(),
-  monitorHost: z.string().trim().optional().nullable(),
-  monitorMethod: z.enum(["PING", "TCP", "HTTP"]).optional(),
-  monitorPort: z.coerce.number().int().positive().max(65535).optional().nullable(),
-  isCritical: z.boolean().optional(),
-  parentAssetId: z.coerce.number().int().positive().optional().nullable(),
-  uplinkPort: z.string().trim().optional().nullable(),
-});
+export const GET = withApiHandler<{ params: Promise<{ id: string }> }>(
+  { name: "assets.id.get" },
+  async ({ context, session }) => {
+    const { id } = await context.params;
+    const assetId = requireIntParam(id, "ID de equipo");
 
-export async function GET(
-  _req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
-  const { session, error } = await requireAuth();
-  if (error) return error;
-
-  const { id } = await context.params;
-  const assetId = Number(id);
-  if (Number.isNaN(assetId)) {
-    return NextResponse.json({ error: "ID de equipo inválido" }, { status: 400 });
-  }
-
-  const asset = await prisma.asset.findUnique({
-    where: { id: assetId },
-    include: {
-      department: true,
-      assignedEmployee: { include: { department: true } },
-      supplierRef: { select: { id: true, name: true, supportPhone: true, supportEmail: true } },
-      parentAsset: { select: { id: true, assetCode: true, name: true, category: true } },
-      agentReports: { orderBy: { createdAt: "desc" }, take: 10 },
-      software: { orderBy: { createdAt: "desc" } },
-      licenseSeats: {
-        where: { releasedAt: null },
-        include: {
-          license: {
-            select: {
-              id: true,
-              name: true,
-              vendor: true,
-              licenseType: true,
-              expiryDate: true,
-            },
-          },
+    const asset = await prisma.asset.findUnique({
+      where: { id: assetId },
+      include: {
+        department: true,
+        assignedEmployee: { include: { department: true } },
+        supplierRef: {
+          select: { id: true, name: true, supportPhone: true, supportEmail: true },
         },
-        orderBy: { assignedAt: "desc" },
-      },
-      vaultItems:
-        session.role === "VIEWER"
-          ? false
-          : {
-              where: session.role === "TECH" ? { visibility: "COMPARTIDA" } : undefined,
+        parentAsset: {
+          select: { id: true, assetCode: true, name: true, category: true },
+        },
+        agentReports: { orderBy: { createdAt: "desc" }, take: 10 },
+        software: { orderBy: { createdAt: "desc" } },
+        licenseSeats: {
+          where: { releasedAt: null },
+          include: {
+            license: {
               select: {
                 id: true,
-                title: true,
-                kind: true,
-                username: true,
-                url: true,
-                host: true,
-                visibility: true,
+                name: true,
+                vendor: true,
+                licenseType: true,
+                expiryDate: true,
               },
-              orderBy: { title: "asc" },
             },
-      stockMovements: {
-        include: {
-          item: { select: { id: true, sku: true, name: true, unit: true } },
-          location: { select: { id: true, name: true } },
+          },
+          orderBy: { assignedAt: "desc" },
         },
-        orderBy: { createdAt: "desc" },
-        take: 30,
-      },
-      maintenances: {
-        include: { technician: { select: { id: true, name: true } } },
-        orderBy: { scheduledDate: "desc" },
-      },
-      tickets: {
-        include: { assignedTo: { select: { id: true, name: true } } },
-        orderBy: { createdAt: "desc" },
-      },
-      assignments: {
-        include: {
-          employee: { include: { department: true } },
-          assignedBy: { select: { id: true, name: true } },
+        vaultItems:
+          session.role === "VIEWER"
+            ? false
+            : {
+                where:
+                  session.role === "TECH" ? { visibility: "COMPARTIDA" } : undefined,
+                select: {
+                  id: true,
+                  title: true,
+                  kind: true,
+                  username: true,
+                  url: true,
+                  host: true,
+                  visibility: true,
+                },
+                orderBy: { title: "asc" },
+              },
+        stockMovements: {
+          include: {
+            item: { select: { id: true, sku: true, name: true, unit: true } },
+            location: { select: { id: true, name: true } },
+          },
+          orderBy: { createdAt: "desc" },
+          take: 30,
         },
-        orderBy: { assignedDate: "desc" },
+        maintenances: {
+          include: { technician: { select: { id: true, name: true } } },
+          orderBy: { scheduledDate: "desc" },
+        },
+        tickets: {
+          include: { assignedTo: { select: { id: true, name: true } } },
+          orderBy: { createdAt: "desc" },
+        },
+        assignments: {
+          include: {
+            employee: { include: { department: true } },
+            assignedBy: { select: { id: true, name: true } },
+          },
+          orderBy: { assignedDate: "desc" },
+        },
       },
-    },
-  });
+    });
 
-  if (!asset) {
-    return NextResponse.json({ error: "Equipo no encontrado" }, { status: 404 });
+    if (!asset) {
+      throw new AppError("Equipo no encontrado", 404, "NOT_FOUND");
+    }
+
+    return NextResponse.json({ asset });
   }
+);
 
-  return NextResponse.json({ asset });
-}
+export const PATCH = withApiHandler<{ params: Promise<{ id: string }> }>(
+  { name: "assets.id.patch", roles: ["ADMIN", "TECH"] },
+  async ({ req, context, session }) => {
+    const { id } = await context.params;
+    const assetId = requireIntParam(id, "ID de equipo");
 
-export async function PATCH(
-  req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
-  const { session, error } = await requireAuth(["ADMIN", "TECH"]);
-  if (error) return error;
-
-  const { id } = await context.params;
-  const assetId = Number(id);
-  if (Number.isNaN(assetId)) {
-    return NextResponse.json({ error: "ID inválido" }, { status: 400 });
-  }
-
-  try {
     const before = await prisma.asset.findUnique({ where: { id: assetId } });
     if (!before) {
-      return NextResponse.json({ error: "Equipo no encontrado" }, { status: 404 });
+      throw new AppError("Equipo no encontrado", 404, "NOT_FOUND");
     }
 
-    const body = await req.json();
-    const parsed = updateAssetSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || "Datos inválidos" },
-        { status: 400 }
-      );
-    }
-
-    const d = parsed.data;
+    const d = await parseJsonBody(req, updateAssetSchema);
     const data: Record<string, unknown> = {};
     if (d.name !== undefined) data.name = d.name;
     if (d.category !== undefined) data.category = d.category;
@@ -166,9 +122,12 @@ export async function PATCH(
       data.assignedEmployeeId = d.assignedEmployeeId || null;
     if (d.specs !== undefined) data.specs = d.specs;
     if (d.purchaseDate !== undefined)
-      data.purchaseDate = d.purchaseDate ? new Date(d.purchaseDate) : null;
+      data.purchaseDate = parseOptionalDate(d.purchaseDate, "Fecha de compra");
     if (d.warrantyExpiry !== undefined)
-      data.warrantyExpiry = d.warrantyExpiry ? new Date(d.warrantyExpiry) : null;
+      data.warrantyExpiry = parseOptionalDate(
+        d.warrantyExpiry,
+        "Vencimiento de garantía"
+      );
     if (d.supplier !== undefined) data.supplier = d.supplier || null;
     if (d.supplierId !== undefined) data.supplierId = d.supplierId || null;
     if (d.purchaseCost !== undefined) data.purchaseCost = d.purchaseCost ?? null;
@@ -205,48 +164,35 @@ export async function PATCH(
 
     await invalidateCache(DASHBOARD_CACHE_KEY);
     return NextResponse.json({ asset });
-  } catch (err) {
-    console.error("Update asset error:", err);
-    return NextResponse.json(
-      { error: "No se pudo actualizar el equipo." },
-      { status: 500 }
-    );
   }
-}
+);
 
-export async function DELETE(
-  req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
-  const { session, error } = await requireAuth(["ADMIN"]);
-  if (error) return error;
+export const DELETE = withApiHandler<{ params: Promise<{ id: string }> }>(
+  { name: "assets.id.delete", roles: ["ADMIN"] },
+  async ({ req, context, session }) => {
+    const { id } = await context.params;
+    const assetId = requireIntParam(id, "ID de equipo");
 
-  const { id } = await context.params;
-  const assetId = Number(id);
-  if (Number.isNaN(assetId)) {
-    return NextResponse.json({ error: "ID inválido" }, { status: 400 });
-  }
-
-  try {
     const existing = await prisma.asset.findUnique({ where: { id: assetId } });
-    await prisma.asset.delete({ where: { id: assetId } });
-    if (existing) {
-      await logAudit({
-        session,
-        action: "DELETE",
-        entity: "Asset",
-        entityId: assetId,
-        entityLabel: `${existing.assetCode} ${existing.name}`,
-        before: { assetCode: existing.assetCode, name: existing.name, status: existing.status },
-        req,
-      });
+    if (!existing) {
+      throw new AppError("Equipo no encontrado", 404, "NOT_FOUND");
     }
+
+    await prisma.asset.delete({ where: { id: assetId } });
+    await logAudit({
+      session,
+      action: "DELETE",
+      entity: "Asset",
+      entityId: assetId,
+      entityLabel: `${existing.assetCode} ${existing.name}`,
+      before: {
+        assetCode: existing.assetCode,
+        name: existing.name,
+        status: existing.status,
+      },
+      req,
+    });
     await invalidateCache(DASHBOARD_CACHE_KEY);
     return NextResponse.json({ ok: true });
-  } catch {
-    return NextResponse.json(
-      { error: "No se pudo eliminar el equipo." },
-      { status: 500 }
-    );
   }
-}
+);

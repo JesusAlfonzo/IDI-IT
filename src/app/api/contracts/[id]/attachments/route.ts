@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
-import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/auth";
-import { logAudit } from "@/lib/audit";
+import { prisma } from "@server/db/prisma";
+import { requireAuth } from "@server/security/auth";
+import { logAudit } from "@server/security/audit";
 
 const MAX_BYTES = 15 * 1024 * 1024; // 15 MB
 const CONTRACT_UPLOAD_DIR = path.join(process.cwd(), "uploads", "contratos");

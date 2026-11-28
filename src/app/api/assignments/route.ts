@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/auth";
-import { logAudit } from "@/lib/audit";
-import { invalidateCache, DASHBOARD_CACHE_KEY } from "@/lib/redis";
+import { prisma } from "@server/db/prisma";
+import { requireAuth } from "@server/security/auth";
+import { logAudit } from "@server/security/audit";
+import { invalidateCache, DASHBOARD_CACHE_KEY } from "@server/db/redis";
 
 const assignmentSchema = z.object({
   assetId: z.coerce.number().int().positive("Selecciona un equipo"),
@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
     const parsed = assignmentSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || "Datos inválidos" },
+        { error: parsed.error.issues[0]?.message || "Datos inválidos" },
         { status: 400 }
       );
     }

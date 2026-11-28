@@ -1,47 +1,20 @@
-import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
-import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/auth";
-import { logAudit } from "@/lib/audit";
-import { invalidateCache, DASHBOARD_CACHE_KEY } from "@/lib/redis";
-import { ASSET_CATEGORIES } from "@/lib/constants";
+import { NextResponse } from "next/server";
+import { prisma } from "@server/db/prisma";
+import { logAudit } from "@server/security/audit";
+import { invalidateCache, DASHBOARD_CACHE_KEY } from "@server/db/redis";
+import { ASSET_CATEGORIES } from "@shared/constants";
+import { createAssetSchema } from "@/shared/schemas/assets";
+import {
+  buildPaginationMeta,
+  parseOptionalPagination,
+} from "@/shared/schemas/pagination";
+import {
+  AppError,
+  parseJsonBody,
+  parseOptionalDate,
+  withApiHandler,
+} from "@/server/http/api-handler";
 import type { AssetCategory, AssetStatus, Prisma } from "@prisma/client";
-
-const assetSchema = z.object({
-  assetCode: z.string().trim().optional(),
-  name: z.string().trim().min(2, "El nombre del equipo es requerido"),
-  category: z.enum([
-    "COMPUTADORA",
-    "SERVIDOR",
-    "RED",
-    "PERIFERICO",
-    "TELEFONIA_IP",
-    "OTRO",
-  ]),
-  subcategory: z.string().trim().min(1, "La subcategoría es requerida"),
-  brand: z.string().trim().optional().nullable(),
-  model: z.string().trim().optional().nullable(),
-  serialNumber: z.string().trim().optional().nullable(),
-  status: z
-    .enum(["OPERATIVO", "EN_MANTENIMIENTO", "EN_ALMACEN", "DANADO", "DADO_DE_BAJA"])
-    .default("OPERATIVO"),
-  location: z.string().trim().optional().nullable(),
-  departmentId: z.coerce.number().int().positive().optional().nullable(),
-  assignedEmployeeId: z.coerce.number().int().positive().optional().nullable(),
-  specs: z.record(z.string(), z.any()).optional().default({}),
-  purchaseDate: z.string().optional().nullable(),
-  warrantyExpiry: z.string().optional().nullable(),
-  supplier: z.string().trim().optional().nullable(),
-  supplierId: z.coerce.number().int().positive().optional().nullable(),
-  purchaseCost: z.coerce.number().nonnegative().optional().nullable(),
-  currency: z.enum(["USD", "Bs"]).optional().default("USD"),
-  notes: z.string().trim().optional().nullable(),
-  monitorEnabled: z.boolean().optional().default(false),
-  monitorHost: z.string().trim().optional().nullable(),
-  monitorMethod: z.enum(["PING", "TCP", "HTTP"]).optional().default("PING"),
-  monitorPort: z.coerce.number().int().positive().max(65535).optional().nullable(),
-  isCritical: z.boolean().optional().default(false),
-});
 
 async function generateNextAssetCode(category: AssetCategory): Promise<string> {
   const catMeta = ASSET_CATEGORIES.find((c) => c.value === category);
@@ -56,15 +29,13 @@ async function generateNextAssetCode(category: AssetCategory): Promise<string> {
   }
 }
 
-export async function GET(req: NextRequest) {
-  const { error } = await requireAuth();
-  if (error) return error;
-
+export const GET = withApiHandler({ name: "assets.get" }, async ({ req }) => {
   const { searchParams } = new URL(req.url);
   const search = searchParams.get("search")?.trim();
   const category = searchParams.get("category") as AssetCategory | null;
   const status = searchParams.get("status") as AssetStatus | null;
   const departmentId = searchParams.get("departmentId");
+  const pag = parseOptionalPagination(searchParams, 25, 100);
 
   const where: Prisma.AssetWhereInput = {};
   if (category && category !== ("ALL" as unknown as AssetCategory)) {
@@ -89,35 +60,51 @@ export async function GET(req: NextRequest) {
     ];
   }
 
+  const include = {
+    department: { select: { id: true, name: true } },
+    assignedEmployee: { select: { id: true, fullName: true, position: true } },
+    supplierRef: { select: { id: true, name: true } },
+    _count: {
+      select: {
+        software: true,
+        maintenances: true,
+        tickets: true,
+        licenseSeats: true,
+      },
+    },
+  } satisfies Prisma.AssetInclude;
+
+  if (pag.enabled) {
+    const [assets, total] = await Promise.all([
+      prisma.asset.findMany({
+        where,
+        include,
+        orderBy: { createdAt: "desc" },
+        skip: pag.skip,
+        take: pag.pageSize,
+      }),
+      prisma.asset.count({ where }),
+    ]);
+
+    return NextResponse.json({
+      assets,
+      pagination: buildPaginationMeta(total, pag.page, pag.pageSize),
+    });
+  }
+
   const assets = await prisma.asset.findMany({
     where,
-    include: {
-      department: { select: { id: true, name: true } },
-      assignedEmployee: { select: { id: true, fullName: true, position: true } },
-      supplierRef: { select: { id: true, name: true } },
-      _count: { select: { software: true, maintenances: true, tickets: true, licenseSeats: true } },
-    },
+    include,
     orderBy: { createdAt: "desc" },
   });
 
   return NextResponse.json({ assets });
-}
+});
 
-export async function POST(req: NextRequest) {
-  const { session, error } = await requireAuth(["ADMIN", "TECH"]);
-  if (error) return error;
-
-  try {
-    const body = await req.json();
-    const parsed = assetSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || "Datos inválidos" },
-        { status: 400 }
-      );
-    }
-
-    const d = parsed.data;
+export const POST = withApiHandler(
+  { name: "assets.post", roles: ["ADMIN", "TECH"] },
+  async ({ req, session }) => {
+    const d = await parseJsonBody(req, createAssetSchema);
     const assetCode =
       d.assetCode && d.assetCode.length > 0
         ? d.assetCode.toUpperCase()
@@ -125,9 +112,10 @@ export async function POST(req: NextRequest) {
 
     const existingCode = await prisma.asset.findUnique({ where: { assetCode } });
     if (existingCode) {
-      return NextResponse.json(
-        { error: `El código ${assetCode} ya está registrado.` },
-        { status: 409 }
+      throw new AppError(
+        `El código ${assetCode} ya está registrado.`,
+        409,
+        "CONFLICT"
       );
     }
 
@@ -145,8 +133,8 @@ export async function POST(req: NextRequest) {
         departmentId: d.departmentId || null,
         assignedEmployeeId: d.assignedEmployeeId || null,
         specs: d.specs || {},
-        purchaseDate: d.purchaseDate ? new Date(d.purchaseDate) : null,
-        warrantyExpiry: d.warrantyExpiry ? new Date(d.warrantyExpiry) : null,
+        purchaseDate: parseOptionalDate(d.purchaseDate, "Fecha de compra"),
+        warrantyExpiry: parseOptionalDate(d.warrantyExpiry, "Vencimiento de garantía"),
         supplier: d.supplier || null,
         supplierId: d.supplierId || null,
         purchaseCost: d.purchaseCost ?? null,
@@ -183,11 +171,5 @@ export async function POST(req: NextRequest) {
 
     await invalidateCache(DASHBOARD_CACHE_KEY);
     return NextResponse.json({ asset }, { status: 201 });
-  } catch (err) {
-    console.error("Create asset error:", err);
-    return NextResponse.json(
-      { error: "No se pudo registrar el equipo." },
-      { status: 500 }
-    );
   }
-}
+);

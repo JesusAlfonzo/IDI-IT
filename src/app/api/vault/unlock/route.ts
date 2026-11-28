@@ -1,40 +1,42 @@
-import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth";
-import { unlockVault, getVaultUnlockTtl } from "@/lib/vault";
-import { logAudit } from "@/lib/audit";
+import { NextResponse } from "next/server";
+import { unlockVault, getVaultUnlockTtl } from "@server/security/vault";
+import { logAudit } from "@server/security/audit";
+import { AppError, parseJsonBody, withApiHandler } from "@/server/http/api-handler";
+import { z } from "zod";
 
-export async function GET() {
-  const { session, error } = await requireAuth(["ADMIN", "TECH"]);
-  if (error) return error;
+const unlockSchema = z.object({
+  password: z.string().min(1, "Ingresa tu contraseña."),
+});
 
-  const ttlSeconds = await getVaultUnlockTtl(session);
-  return NextResponse.json({
-    unlocked: ttlSeconds > 0,
-    ttlSeconds,
-  });
-}
-
-export async function POST(req: NextRequest) {
-  const { session, error } = await requireAuth(["ADMIN", "TECH"]);
-  if (error) return error;
-
-  const { password } = (await req.json().catch(() => ({}))) as { password?: string };
-  if (!password) {
-    return NextResponse.json({ error: "Ingresa tu contraseña." }, { status: 400 });
+export const GET = withApiHandler(
+  { name: "vault.unlock.status", roles: ["ADMIN", "TECH"] },
+  async ({ session }) => {
+    const ttlSeconds = await getVaultUnlockTtl(session);
+    return NextResponse.json({
+      unlocked: ttlSeconds > 0,
+      ttlSeconds,
+    });
   }
+);
 
-  const res = await unlockVault(session, password);
-  await logAudit({
-    session,
-    action: res.ok ? "VAULT_UNLOCK" : "VAULT_UNLOCK_FAILED",
-    entity: "Vault",
-    entityLabel: "Desbloqueo temporal de bóveda (10 min)",
-    req,
-  });
+export const POST = withApiHandler(
+  { name: "vault.unlock.post", roles: ["ADMIN", "TECH"] },
+  async ({ req, session }) => {
+    const { password } = await parseJsonBody(req, unlockSchema);
 
-  if (!res.ok) {
-    return NextResponse.json({ error: res.error }, { status: 401 });
+    const res = await unlockVault(session, password);
+    await logAudit({
+      session,
+      action: res.ok ? "VAULT_UNLOCK" : "VAULT_UNLOCK_FAILED",
+      entity: "Vault",
+      entityLabel: "Desbloqueo temporal de bóveda (10 min)",
+      req,
+    });
+
+    if (!res.ok) {
+      throw new AppError(res.error || "Contraseña incorrecta.", 401, "UNAUTHORIZED");
+    }
+
+    return NextResponse.json(res);
   }
-
-  return NextResponse.json(res);
-}
+);

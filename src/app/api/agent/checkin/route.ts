@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { getSettingRaw } from "@/lib/settings";
+import { getSettingRaw } from "@server/config/settings";
 import {
   verifyAgentTokenHash,
   processAgentCheckin,
   ensureAgentToken,
-} from "@/lib/agent";
-import { getClientIp } from "@/lib/audit";
-import { redis } from "@/lib/redis";
+} from "@server/services/agent";
+import { getClientIp } from "@server/security/audit";
+import { redis } from "@server/db/redis";
 
 const checkinSchema = z.object({
   agentVersion: z.string().optional(),
@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
     const parsed = checkinSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || "Payload inválido" },
+        { error: parsed.error.issues[0]?.message || "Payload inválido" },
         { status: 400 }
       );
     }

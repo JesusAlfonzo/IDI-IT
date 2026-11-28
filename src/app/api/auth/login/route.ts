@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
-import { createSession, SESSION_COOKIE_NAME } from "@/lib/auth";
-import { logAudit } from "@/lib/audit";
+import { prisma } from "@server/db/prisma";
+import { createSession, SESSION_COOKIE_NAME } from "@server/security/auth";
+import { logAudit } from "@server/security/audit";
 import {
   checkLoginRateLimit,
   recordFailedLogin,
   clearFailedLogin,
-} from "@/lib/redis";
+} from "@server/db/redis";
 
 const loginSchema = z.object({
   email: z.string().email("Correo inválido"),

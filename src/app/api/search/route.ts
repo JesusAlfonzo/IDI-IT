@@ -1,11 +1,8 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/auth";
+import { prisma } from "@server/db/prisma";
+import { withApiHandler } from "@/server/http/api-handler";
 
-export async function GET(req: Request) {
-  const { error } = await requireAuth();
-  if (error) return error;
-
+export const GET = withApiHandler({ name: "search.get" }, async ({ req }) => {
   const { searchParams } = new URL(req.url);
   const q = (searchParams.get("q") || "").trim();
 
@@ -119,4 +116,4 @@ export async function GET(req: Request) {
     suppliers,
     employees,
   });
-}
+});

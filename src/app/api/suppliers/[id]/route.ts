@@ -1,9 +1,14 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/auth";
-import { logAudit } from "@/lib/audit";
-import { annualizeAmount } from "@/lib/finance";
+import { prisma } from "@server/db/prisma";
+import { logAudit } from "@server/security/audit";
+import { annualizeAmount } from "@server/services/finance";
+import {
+  AppError,
+  parseJsonBody,
+  requireIntParam,
+  withApiHandler,
+} from "@/server/http/api-handler";
 
 const updateSchema = z.object({
   name: z.string().trim().min(2).optional(),
@@ -21,158 +26,134 @@ const updateSchema = z.object({
   active: z.boolean().optional(),
 });
 
-export async function GET(
-  _req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
-  const { error } = await requireAuth();
-  if (error) return error;
+export const GET = withApiHandler<{ params: Promise<{ id: string }> }>(
+  { name: "suppliers.id.get" },
+  async ({ context }) => {
+    const { id } = await context.params;
+    const supplierId = requireIntParam(id, "ID de proveedor");
 
-  const { id } = await context.params;
-  const supplierId = Number(id);
-  if (Number.isNaN(supplierId)) {
-    return NextResponse.json({ error: "ID inválido" }, { status: 400 });
-  }
-
-  const supplier = await prisma.supplier.findUnique({
-    where: { id: supplierId },
-    include: {
-      licenses: {
-        select: {
-          id: true,
-          name: true,
-          seatsTotal: true,
-          expiryDate: true,
-          cost: true,
-          currency: true,
-          billingCycle: true,
+    const supplier = await prisma.supplier.findUnique({
+      where: { id: supplierId },
+      include: {
+        licenses: {
+          select: {
+            id: true,
+            name: true,
+            seatsTotal: true,
+            expiryDate: true,
+            cost: true,
+            currency: true,
+            billingCycle: true,
+          },
+          orderBy: { name: "asc" },
         },
-        orderBy: { name: "asc" },
-      },
-      contracts: {
-        select: {
-          id: true,
-          title: true,
-          type: true,
-          endDate: true,
-          cost: true,
-          currency: true,
-          billingCycle: true,
+        contracts: {
+          select: {
+            id: true,
+            title: true,
+            type: true,
+            endDate: true,
+            cost: true,
+            currency: true,
+            billingCycle: true,
+          },
+          orderBy: { createdAt: "desc" },
         },
-        orderBy: { createdAt: "desc" },
-      },
-      stockItems: {
-        select: {
-          id: true,
-          sku: true,
-          name: true,
-          unitCost: true,
-          currency: true,
+        stockItems: {
+          select: {
+            id: true,
+            sku: true,
+            name: true,
+            unitCost: true,
+            currency: true,
+          },
         },
-      },
-      assets: {
-        select: {
-          id: true,
-          assetCode: true,
-          name: true,
-          category: true,
-          purchaseCost: true,
-          currency: true,
+        assets: {
+          select: {
+            id: true,
+            assetCode: true,
+            name: true,
+            category: true,
+            purchaseCost: true,
+            currency: true,
+          },
         },
       },
-    },
-  });
+    });
 
-  if (!supplier) {
-    return NextResponse.json({ error: "Proveedor no encontrado" }, { status: 404 });
+    if (!supplier) {
+      throw new AppError("Proveedor no encontrado", 404, "NOT_FOUND");
+    }
+
+    let annualUsd = 0;
+    let annualBs = 0;
+    for (const l of supplier.licenses) {
+      if (!l.cost) continue;
+      const amt = annualizeAmount(Number(l.cost), l.billingCycle);
+      if (l.currency === "USD") annualUsd += amt;
+      else annualBs += amt;
+    }
+    for (const c of supplier.contracts) {
+      if (!c.cost) continue;
+      const amt = annualizeAmount(Number(c.cost), c.billingCycle);
+      if (c.currency === "USD") annualUsd += amt;
+      else annualBs += amt;
+    }
+
+    return NextResponse.json({
+      supplier,
+      annualRecurring: {
+        USD: Math.round(annualUsd * 100) / 100,
+        Bs: Math.round(annualBs * 100) / 100,
+      },
+    });
   }
+);
 
-  let annualUsd = 0;
-  let annualBs = 0;
-  for (const l of supplier.licenses) {
-    if (!l.cost) continue;
-    const amt = annualizeAmount(Number(l.cost), l.billingCycle);
-    if (l.currency === "USD") annualUsd += amt;
-    else annualBs += amt;
+export const PATCH = withApiHandler<{ params: Promise<{ id: string }> }>(
+  { name: "suppliers.id.patch", roles: ["ADMIN", "TECH"] },
+  async ({ req, context, session }) => {
+    const { id } = await context.params;
+    const supplierId = requireIntParam(id, "ID de proveedor");
+
+    const before = await prisma.supplier.findUnique({ where: { id: supplierId } });
+    if (!before) {
+      throw new AppError("Proveedor no encontrado", 404, "NOT_FOUND");
+    }
+
+    const data = await parseJsonBody(req, updateSchema);
+    const supplier = await prisma.supplier.update({
+      where: { id: supplierId },
+      data,
+    });
+
+    await logAudit({
+      session,
+      action: "UPDATE",
+      entity: "Supplier",
+      entityId: supplier.id,
+      entityLabel: supplier.name,
+      before: before as unknown as Record<string, unknown>,
+      after: supplier as unknown as Record<string, unknown>,
+      req,
+    });
+
+    return NextResponse.json({ supplier });
   }
-  for (const c of supplier.contracts) {
-    if (!c.cost) continue;
-    const amt = annualizeAmount(Number(c.cost), c.billingCycle);
-    if (c.currency === "USD") annualUsd += amt;
-    else annualBs += amt;
-  }
+);
 
-  return NextResponse.json({
-    supplier,
-    annualRecurring: {
-      USD: Math.round(annualUsd * 100) / 100,
-      Bs: Math.round(annualBs * 100) / 100,
-    },
-  });
-}
+export const DELETE = withApiHandler<{ params: Promise<{ id: string }> }>(
+  { name: "suppliers.id.delete", roles: ["ADMIN"] },
+  async ({ req, context, session }) => {
+    const { id } = await context.params;
+    const supplierId = requireIntParam(id, "ID de proveedor");
 
-export async function PATCH(
-  req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
-  const { session, error } = await requireAuth(["ADMIN", "TECH"]);
-  if (error) return error;
+    const existing = await prisma.supplier.findUnique({ where: { id: supplierId } });
+    if (!existing) {
+      throw new AppError("Proveedor no encontrado", 404, "NOT_FOUND");
+    }
 
-  const { id } = await context.params;
-  const supplierId = Number(id);
-  if (Number.isNaN(supplierId)) {
-    return NextResponse.json({ error: "ID inválido" }, { status: 400 });
-  }
-
-  const before = await prisma.supplier.findUnique({ where: { id: supplierId } });
-  if (!before) {
-    return NextResponse.json({ error: "Proveedor no encontrado" }, { status: 404 });
-  }
-
-  const body = await req.json();
-  const parsed = updateSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.errors[0]?.message || "Datos inválidos" },
-      { status: 400 }
-    );
-  }
-
-  const supplier = await prisma.supplier.update({
-    where: { id: supplierId },
-    data: parsed.data,
-  });
-
-  await logAudit({
-    session,
-    action: "UPDATE",
-    entity: "Supplier",
-    entityId: supplier.id,
-    entityLabel: supplier.name,
-    before: before as unknown as Record<string, unknown>,
-    after: supplier as unknown as Record<string, unknown>,
-    req,
-  });
-
-  return NextResponse.json({ supplier });
-}
-
-export async function DELETE(
-  req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
-  const { session, error } = await requireAuth(["ADMIN"]);
-  if (error) return error;
-
-  const { id } = await context.params;
-  const supplierId = Number(id);
-  if (Number.isNaN(supplierId)) {
-    return NextResponse.json({ error: "ID inválido" }, { status: 400 });
-  }
-
-  const existing = await prisma.supplier.findUnique({ where: { id: supplierId } });
-  await prisma.supplier.delete({ where: { id: supplierId } });
-  if (existing) {
+    await prisma.supplier.delete({ where: { id: supplierId } });
     await logAudit({
       session,
       action: "DELETE",
@@ -181,6 +162,6 @@ export async function DELETE(
       entityLabel: existing.name,
       req,
     });
+    return NextResponse.json({ ok: true });
   }
-  return NextResponse.json({ ok: true });
-}
+);

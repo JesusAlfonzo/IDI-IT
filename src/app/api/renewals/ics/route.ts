@@ -1,11 +1,8 @@
 import { NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth";
-import { collectRenewals, generateIcsCalendar } from "@/lib/renewals";
+import { collectRenewals, generateIcsCalendar } from "@server/jobs/renewals";
+import { withApiHandler } from "@/server/http/api-handler";
 
-export async function GET() {
-  const { error } = await requireAuth();
-  if (error) return error;
-
+export const GET = withApiHandler({ name: "renewals.ics" }, async () => {
   const now = new Date();
   const from = new Date(now.getFullYear(), now.getMonth(), 1);
   const to = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
@@ -19,4 +16,4 @@ export async function GET() {
       "Content-Disposition": 'attachment; filename="renovaciones_idi_it.ics"',
     },
   });
-}
+});

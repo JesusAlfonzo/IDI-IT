@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/auth";
-import { logAudit } from "@/lib/audit";
-import { invalidateCache, DASHBOARD_CACHE_KEY } from "@/lib/redis";
-import { collectRenewals } from "@/lib/renewals";
-import { totalQuantity } from "@/lib/stock";
-import { buildAnnualCostSummary } from "@/lib/finance";
+import { prisma } from "@server/db/prisma";
+import { requireAuth } from "@server/security/auth";
+import { logAudit } from "@server/security/audit";
+import { invalidateCache, DASHBOARD_CACHE_KEY } from "@server/db/redis";
+import { collectRenewals } from "@server/jobs/renewals";
+import { totalQuantity } from "@server/services/stock";
+import { buildAnnualCostSummary } from "@server/services/finance";
 
 const reportSchema = z.object({
   title: z.string().trim().min(3, "Título del informe requerido"),
@@ -57,7 +57,7 @@ export async function POST(req: NextRequest) {
     const parsed = reportSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || "Datos inválidos" },
+        { error: parsed.error.issues[0]?.message || "Datos inválidos" },
         { status: 400 }
       );
     }

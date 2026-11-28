@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/auth";
-import { logAudit } from "@/lib/audit";
+import { prisma } from "@server/db/prisma";
+import { requireAuth } from "@server/security/auth";
+import { logAudit } from "@server/security/audit";
 import {
   getSettingRaw,
   getSettingJson,
@@ -11,8 +11,8 @@ import {
   DEFAULT_MONITOR_CONFIG,
   DEFAULT_NOTIFY_EVENTS,
   DEFAULT_FINANCE_CONFIG,
-} from "@/lib/settings";
-import { FALLBACK_SLA_POLICIES } from "@/lib/sla";
+} from "@server/config/settings";
+import { FALLBACK_SLA_POLICIES } from "@server/services/sla";
 import type { TicketPriority } from "@prisma/client";
 
 export async function GET() {

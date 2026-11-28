@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { redis } from "@/lib/redis";
+import { prisma } from "@server/db/prisma";
+import { redis } from "@server/db/redis";
 
 export async function GET() {
   let postgres = "error";

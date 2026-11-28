@@ -1,11 +1,8 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/auth";
+import { prisma } from "@server/db/prisma";
+import { withApiHandler } from "@/server/http/api-handler";
 
-export async function GET() {
-  const { error } = await requireAuth();
-  if (error) return error;
-
+export const GET = withApiHandler({ name: "monitor.get" }, async () => {
   const now = new Date();
   const ago24h = new Date(now.getTime() - 24 * 60 * 60 * 1000);
   const ago7d = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
@@ -75,4 +72,4 @@ export async function GET() {
   });
 
   return NextResponse.json({ hosts });
-}
+});

@@ -1,52 +1,46 @@
-import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/auth";
-import { logAudit } from "@/lib/audit";
-import { invalidateCache, DASHBOARD_CACHE_KEY } from "@/lib/redis";
+import { NextResponse } from "next/server";
+import { prisma } from "@server/db/prisma";
+import { logAudit } from "@server/security/audit";
+import { invalidateCache, DASHBOARD_CACHE_KEY } from "@server/db/redis";
+import {
+  AppError,
+  requireIntParam,
+  withApiHandler,
+} from "@/server/http/api-handler";
 
-export async function GET(
-  _req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
-  const { error } = await requireAuth();
-  if (error) return error;
+export const GET = withApiHandler<{ params: Promise<{ id: string }> }>(
+  { name: "reports.id.get" },
+  async ({ context }) => {
+    const { id } = await context.params;
+    const reportId = requireIntParam(id, "ID de informe");
 
-  const { id } = await context.params;
-  const reportId = Number(id);
-  if (Number.isNaN(reportId)) {
-    return NextResponse.json({ error: "ID inválido" }, { status: 400 });
+    const report = await prisma.report.findUnique({
+      where: { id: reportId },
+      include: {
+        author: { select: { id: true, name: true, email: true, role: true } },
+      },
+    });
+
+    if (!report) {
+      throw new AppError("Informe no encontrado", 404, "NOT_FOUND");
+    }
+
+    return NextResponse.json({ report });
   }
+);
 
-  const report = await prisma.report.findUnique({
-    where: { id: reportId },
-    include: {
-      author: { select: { id: true, name: true, email: true, role: true } },
-    },
-  });
+export const DELETE = withApiHandler<{ params: Promise<{ id: string }> }>(
+  { name: "reports.id.delete", roles: ["ADMIN"] },
+  async ({ req, context, session }) => {
+    const { id } = await context.params;
+    const reportId = requireIntParam(id, "ID de informe");
 
-  if (!report) {
-    return NextResponse.json({ error: "Informe no encontrado" }, { status: 404 });
-  }
+    const existing = await prisma.report.findUnique({ where: { id: reportId } });
+    if (!existing) {
+      throw new AppError("Informe no encontrado", 404, "NOT_FOUND");
+    }
 
-  return NextResponse.json({ report });
-}
-
-export async function DELETE(
-  req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
-  const { session, error } = await requireAuth(["ADMIN"]);
-  if (error) return error;
-
-  const { id } = await context.params;
-  const reportId = Number(id);
-  if (Number.isNaN(reportId)) {
-    return NextResponse.json({ error: "ID inválido" }, { status: 400 });
-  }
-
-  const existing = await prisma.report.findUnique({ where: { id: reportId } });
-  await prisma.report.delete({ where: { id: reportId } });
-  if (existing) {
+    await prisma.report.delete({ where: { id: reportId } });
     await logAudit({
       session,
       action: "DELETE",
@@ -55,7 +49,7 @@ export async function DELETE(
       entityLabel: `${existing.reportCode} ${existing.title}`,
       req,
     });
+    await invalidateCache(DASHBOARD_CACHE_KEY);
+    return NextResponse.json({ ok: true });
   }
-  await invalidateCache(DASHBOARD_CACHE_KEY);
-  return NextResponse.json({ ok: true });
-}
+);

@@ -1,12 +1,20 @@
-import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/auth";
-import { logAudit } from "@/lib/audit";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@server/db/prisma";
+import { logAudit } from "@server/security/audit";
+import {
+  AppError,
+  parseJsonBody,
+  withApiHandler,
+} from "@/server/http/api-handler";
 
-export async function GET() {
-  const { error } = await requireAuth();
-  if (error) return error;
+const linkSchema = z.object({
+  assetId: z.coerce.number().int().positive("Equipo inválido"),
+  parentAssetId: z.coerce.number().int().positive().optional().nullable(),
+  uplinkPort: z.string().trim().optional().nullable(),
+});
 
+export const GET = withApiHandler({ name: "ipam.topology.get" }, async () => {
   const assets = await prisma.asset.findMany({
     where: { status: { not: "DADO_DE_BAJA" } },
     select: {
@@ -37,42 +45,42 @@ export async function GET() {
   });
 
   return NextResponse.json({ nodes });
-}
+});
 
-export async function POST(req: NextRequest) {
-  const { session, error } = await requireAuth(["ADMIN", "TECH"]);
-  if (error) return error;
-
-  const { assetId, parentAssetId, uplinkPort } = (await req.json()) as {
-    assetId: number;
-    parentAssetId: number | null;
-    uplinkPort?: string | null;
-  };
-
-  if (!assetId || assetId === parentAssetId) {
-    return NextResponse.json(
-      { error: "Un equipo no puede conectarse a sí mismo." },
-      { status: 400 }
+export const POST = withApiHandler(
+  { name: "ipam.topology.post", roles: ["ADMIN", "TECH"] },
+  async ({ req, session }) => {
+    const { assetId, parentAssetId, uplinkPort } = await parseJsonBody(
+      req,
+      linkSchema
     );
+
+    if (assetId === parentAssetId) {
+      throw new AppError(
+        "Un equipo no puede conectarse a sí mismo.",
+        400,
+        "VALIDATION_ERROR"
+      );
+    }
+
+    const updated = await prisma.asset.update({
+      where: { id: assetId },
+      data: {
+        parentAssetId: parentAssetId || null,
+        uplinkPort: uplinkPort || null,
+      },
+    });
+
+    await logAudit({
+      session,
+      action: "TOPOLOGY_LINK",
+      entity: "Asset",
+      entityId: updated.id,
+      entityLabel: `${updated.assetCode} ${updated.name}`,
+      changes: { parentAssetId: parentAssetId || null, uplinkPort: uplinkPort || null },
+      req,
+    });
+
+    return NextResponse.json({ asset: updated });
   }
-
-  const updated = await prisma.asset.update({
-    where: { id: Number(assetId) },
-    data: {
-      parentAssetId: parentAssetId ? Number(parentAssetId) : null,
-      uplinkPort: uplinkPort?.trim() || null,
-    },
-  });
-
-  await logAudit({
-    session,
-    action: "TOPOLOGY_LINK",
-    entity: "Asset",
-    entityId: updated.id,
-    entityLabel: `${updated.assetCode} ${updated.name}`,
-    changes: { parentAssetId, uplinkPort },
-    req,
-  });
-
-  return NextResponse.json({ asset: updated });
-}
+);

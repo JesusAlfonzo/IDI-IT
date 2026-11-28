@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/auth";
-import { logAudit } from "@/lib/audit";
-import { registerMovement } from "@/lib/stock";
-import { invalidateCache, DASHBOARD_CACHE_KEY } from "@/lib/redis";
+import { prisma } from "@server/db/prisma";
+import { requireAuth } from "@server/security/auth";
+import { logAudit } from "@server/security/audit";
+import { registerMovement } from "@server/services/stock";
+import { invalidateCache, DASHBOARD_CACHE_KEY } from "@server/db/redis";
 import type { MaintenanceStatus, MaintenanceType, Prisma } from "@prisma/client";
 
 const maintenanceSchema = z.object({
@@ -70,7 +70,7 @@ export async function POST(req: NextRequest) {
     const parsed = maintenanceSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || "Datos inválidos" },
+        { error: parsed.error.issues[0]?.message || "Datos inválidos" },
         { status: 400 }
       );
     }

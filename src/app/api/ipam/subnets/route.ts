@@ -1,13 +1,17 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/auth";
-import { logAudit } from "@/lib/audit";
+import { prisma } from "@server/db/prisma";
+import { logAudit } from "@server/security/audit";
 import {
   parseCidr24,
   buildSubnetGrid,
   detectLocalServerSubnets,
-} from "@/lib/ipam";
+} from "@server/services/ipam";
+import {
+  AppError,
+  parseJsonBody,
+  withApiHandler,
+} from "@/server/http/api-handler";
 
 const subnetSchema = z.object({
   action: z.enum(["autodetect"]).optional(),
@@ -22,10 +26,7 @@ const subnetSchema = z.object({
   notes: z.string().trim().optional().nullable(),
 });
 
-export async function GET() {
-  const { error } = await requireAuth();
-  if (error) return error;
-
+export const GET = withApiHandler({ name: "ipam.subnets.get" }, async () => {
   const rows = await prisma.subnet.findMany({ orderBy: { cidr: "asc" } });
   const enriched = await Promise.all(
     rows.map(async (s) => {
@@ -43,84 +44,78 @@ export async function GET() {
   );
 
   return NextResponse.json({ subnets: enriched });
-}
+});
 
-export async function POST(req: NextRequest) {
-  const { session, error } = await requireAuth(["ADMIN", "TECH"]);
-  if (error) return error;
+export const POST = withApiHandler(
+  { name: "ipam.subnets.post", roles: ["ADMIN", "TECH"] },
+  async ({ req, session }) => {
+    const d = await parseJsonBody(req, subnetSchema);
 
-  const body = await req.json();
-  const parsed = subnetSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Datos inválidos" }, { status: 400 });
-  }
-
-  if (parsed.data.action === "autodetect") {
-    const detected = detectLocalServerSubnets();
-    const created: unknown[] = [];
-    for (const d of detected) {
-      const s = await prisma.subnet.upsert({
-        where: { cidr: d.cidr },
-        update: {},
-        create: {
-          name: d.name,
-          cidr: d.cidr,
-          gateway: d.gateway,
-          location: "Detectada desde tarjeta de red del servidor",
-        },
-      });
-      created.push(s);
+    if (d.action === "autodetect") {
+      const detected = detectLocalServerSubnets();
+      const created: unknown[] = [];
+      for (const det of detected) {
+        const s = await prisma.subnet.upsert({
+          where: { cidr: det.cidr },
+          update: {},
+          create: {
+            name: det.name,
+            cidr: det.cidr,
+            gateway: det.gateway,
+            location: "Detectada desde tarjeta de red del servidor",
+          },
+        });
+        created.push(s);
+      }
+      return NextResponse.json({ detected: created });
     }
-    return NextResponse.json({ detected: created });
+
+    if (!d.name || !d.cidr) {
+      throw new AppError(
+        "Nombre y rango CIDR (ej. 192.168.1.0/24) requeridos.",
+        400,
+        "VALIDATION_ERROR"
+      );
+    }
+
+    const cidrInfo = parseCidr24(d.cidr);
+    if (!cidrInfo) {
+      throw new AppError(
+        "Usa formato /24 válido, por ejemplo: 192.168.1.0/24",
+        400,
+        "VALIDATION_ERROR"
+      );
+    }
+
+    const cleanCidr = `${cidrInfo.prefix}.0/24`;
+    const exists = await prisma.subnet.findUnique({ where: { cidr: cleanCidr } });
+    if (exists) {
+      throw new AppError("Esa subred ya está registrada.", 409, "CONFLICT");
+    }
+
+    const subnet = await prisma.subnet.create({
+      data: {
+        name: d.name,
+        cidr: cleanCidr,
+        vlanId: d.vlanId || null,
+        gateway: d.gateway || `${cidrInfo.prefix}.1`,
+        dnsServers: d.dnsServers || null,
+        dhcpStart: d.dhcpStart || null,
+        dhcpEnd: d.dhcpEnd || null,
+        location: d.location || null,
+        notes: d.notes || null,
+      },
+    });
+
+    await logAudit({
+      session,
+      action: "CREATE",
+      entity: "Subnet",
+      entityId: subnet.id,
+      entityLabel: `${subnet.name} (${subnet.cidr})`,
+      req,
+    });
+
+    return NextResponse.json({ subnet }, { status: 201 });
   }
-
-  const d = parsed.data;
-  if (!d.name || !d.cidr) {
-    return NextResponse.json(
-      { error: "Nombre y rango CIDR (ej. 192.168.1.0/24) requeridos." },
-      { status: 400 }
-    );
-  }
-
-  const cidrInfo = parseCidr24(d.cidr);
-  if (!cidrInfo) {
-    return NextResponse.json(
-      { error: "Usa formato /24 válido, por ejemplo: 192.168.1.0/24" },
-      { status: 400 }
-    );
-  }
-
-  const cleanCidr = `${cidrInfo.prefix}.0/24`;
-  const exists = await prisma.subnet.findUnique({ where: { cidr: cleanCidr } });
-  if (exists) {
-    return NextResponse.json(
-      { error: "Esa subred ya está registrada." },
-      { status: 409 }
-    );
-  }
-
-  const subnet = await prisma.subnet.create({
-    data: {
-      name: d.name,
-      cidr: cleanCidr,
-      vlanId: d.vlanId || null,
-      gateway: d.gateway || `${cidrInfo.prefix}.1`,
-      dnsServers: d.dnsServers || null,
-      dhcpStart: d.dhcpStart || null,
-      dhcpEnd: d.dhcpEnd || null,
-      location: d.location || null,
-      notes: d.notes || null,
-    },
-  });
-
-  await logAudit({
-    session,
-    action: "CREATE",
-    entity: "Subnet",
-    entityId: subnet.id,
-    entityLabel: `${subnet.name} (${subnet.cidr})`,
-    req,
-  });
-
-  return NextResponse.json({ subnet }, { status: 201 });
-}
+);

@@ -1,14 +1,11 @@
-import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/auth";
-import { evaluateTicketSla } from "@/lib/sla";
+import { NextResponse } from "next/server";
+import { prisma } from "@server/db/prisma";
+import { evaluateTicketSla } from "@server/services/sla";
+import { withApiHandler } from "@/server/http/api-handler";
 
-export async function GET(req: NextRequest) {
-  const { error } = await requireAuth();
-  if (error) return error;
-
+export const GET = withApiHandler({ name: "metrics.get" }, async ({ req }) => {
   const { searchParams } = new URL(req.url);
-  const days = Math.min(365, Math.max(7, Number(searchParams.get("days") || 30)));
+  const days = Math.min(365, Math.max(7, Number(searchParams.get("days") || 30) || 30));
   const now = new Date();
   const since = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
   const prevSince = new Date(since.getTime() - days * 24 * 60 * 60 * 1000);
@@ -65,7 +62,6 @@ export async function GET(req: NextRequest) {
   const prevSlaCompliancePct =
     prevEligible.length > 0 ? Math.round((prevMet / prevEligible.length) * 100) : null;
 
-  // Promedios de respuesta y resolución por prioridad
   const priorities = ["CRITICA", "ALTA", "MEDIA", "BAJA"] as const;
   const byPriority = priorities.map((priority) => {
     const list = ticketsPeriod.filter((t) => t.priority === priority);
@@ -99,7 +95,6 @@ export async function GET(req: NextRequest) {
     };
   });
 
-  // Por departamento
   const deptCounts = new Map<string, number>();
   for (const t of ticketsPeriod) {
     const dep = t.departmentName?.trim() || "Sin especificar";
@@ -109,7 +104,6 @@ export async function GET(req: NextRequest) {
     .map(([name, count]) => ({ name, count }))
     .sort((a, b) => b.count - a.count);
 
-  // Por categoría de equipo
   const catCounts = new Map<string, number>();
   for (const t of ticketsPeriod) {
     const cat = t.asset?.category || "SIN_EQUIPO";
@@ -119,7 +113,6 @@ export async function GET(req: NextRequest) {
     .map(([category, count]) => ({ category, count }))
     .sort((a, b) => b.count - a.count);
 
-  // Top 5 equipos con más fallas
   const assetFails = new Map<
     number,
     { id: number; assetCode: string; name: string; count: number }
@@ -139,7 +132,6 @@ export async function GET(req: NextRequest) {
     .sort((a, b) => b.count - a.count)
     .slice(0, 5);
 
-  // Disponibilidad de equipos críticos
   const checkMap = new Map<number, { total: number; up: number }>();
   for (const c of checksPeriod) {
     const s = checkMap.get(c.assetId) || { total: 0, up: 0 };
@@ -157,7 +149,6 @@ export async function GET(req: NextRequest) {
     };
   });
 
-  // Resumen de tickets abiertos ahora
   const openNow = ticketsPeriod.filter(
     (t) => t.status === "ABIERTO" || t.status === "EN_PROGRESO"
   );
@@ -212,4 +203,4 @@ export async function GET(req: NextRequest) {
     topFailingAssets,
     criticalUptime,
   });
-}
+});
