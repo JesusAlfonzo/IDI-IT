@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@server/db/prisma";
+import { createWithSequentialCode } from "@server/db/sequences";
 import { logAudit } from "@server/security/audit";
 import { ASSET_CATEGORIES } from "@shared/constants";
 import type { AssetCategory } from "@prisma/client";
@@ -23,11 +24,11 @@ const schema = z.object({
   subcategory: z.string().trim().optional(),
 });
 
-async function nextCode(category: AssetCategory): Promise<string> {
+async function nextCode(category: AssetCategory, offset = 0): Promise<string> {
   const prefix =
     ASSET_CATEGORIES.find((c) => c.value === category)?.prefix || "IT-OTR";
   const count = await prisma.asset.count({ where: { category } });
-  let seq = count + 1;
+  let seq = count + 1 + offset;
   while (true) {
     const candidate = `${prefix}-${String(seq).padStart(3, "0")}`;
     const exists = await prisma.asset.findUnique({ where: { assetCode: candidate } });
@@ -44,22 +45,26 @@ export const POST = withApiHandler(
     if (d.action === "adopt_rogue") {
       const cat = d.category || "OTRO";
       const catMeta = ASSET_CATEGORIES.find((c) => c.value === cat);
-      const assetCode = await nextCode(cat);
-      const asset = await prisma.asset.create({
-        data: {
-          assetCode,
-          name: d.label,
-          category: cat,
-          subcategory: d.subcategory || catMeta?.subcategories[0] || "Otro",
-          status: "OPERATIVO",
-          monitorEnabled: true,
-          monitorHost: d.ipAddress,
-          specs: {
-            ipAddress: d.ipAddress,
-            ...(d.macAddress ? { macAddress: d.macAddress } : {}),
-          },
-          notes: "Registrado desde detección en Mapa de Red (IPAM).",
-        },
+      const asset = await createWithSequentialCode({
+        lockName: `asset:${cat}`,
+        generateCode: (offset) => nextCode(cat, offset),
+        createRecord: (assetCode) =>
+          prisma.asset.create({
+            data: {
+              assetCode,
+              name: d.label,
+              category: cat,
+              subcategory: d.subcategory || catMeta?.subcategories[0] || "Otro",
+              status: "OPERATIVO",
+              monitorEnabled: true,
+              monitorHost: d.ipAddress,
+              specs: {
+                ipAddress: d.ipAddress,
+                ...(d.macAddress ? { macAddress: d.macAddress } : {}),
+              },
+              notes: "Registrado desde detección en Mapa de Red (IPAM).",
+            },
+          }),
       });
 
       await logAudit({

@@ -3,6 +3,7 @@ import { execFile } from "child_process";
 import net from "net";
 import type { MonitorMethod } from "@prisma/client";
 import { prisma } from "@server/db/prisma";
+import { createWithSequentialCode } from "@server/db/sequences";
 import { notify } from "@server/jobs/notify";
 import { computeTicketDeadlines, formatDurationES } from "@server/services/sla";
 import { getSettingJson, DEFAULT_MONITOR_CONFIG, type MonitorConfig } from "@server/config/settings";
@@ -126,9 +127,9 @@ export function nextHostTransition(
   };
 }
 
-async function generateAutoTicketCode(): Promise<string> {
+async function generateAutoTicketCode(offset = 0): Promise<string> {
   const count = await prisma.ticket.count();
-  let seq = count + 1;
+  let seq = count + 1 + offset;
   while (true) {
     const code = `TKT-${String(seq).padStart(4, "0")}`;
     const exists = await prisma.ticket.findUnique({ where: { ticketCode: code } });
@@ -202,21 +203,25 @@ export async function checkSingleAsset(assetId: number) {
         },
       });
       if (!openAuto) {
-        const ticketCode = await generateAutoTicketCode();
         const deadlines = await computeTicketDeadlines("CRITICA", now);
-        const ticket = await prisma.ticket.create({
-          data: {
-            ticketCode,
-            assetId: asset.id,
-            reporterName: "Monitor Automático",
-            title: `[Caída] ${asset.assetCode} ${asset.name} sin respuesta`,
-            description: `El equipo crítico dejó de responder en ${host} (${asset.monitorMethod}) tras ${cfg.failThreshold} chequeos consecutivos.`,
-            priority: "CRITICA",
-            status: "ABIERTO",
-            source: "MONITOR",
-            responseDueAt: deadlines.responseDueAt,
-            resolutionDueAt: deadlines.resolutionDueAt,
-          },
+        const ticket = await createWithSequentialCode({
+          lockName: "ticket:TKT",
+          generateCode: (offset) => generateAutoTicketCode(offset),
+          createRecord: (ticketCode) =>
+            prisma.ticket.create({
+              data: {
+                ticketCode,
+                assetId: asset.id,
+                reporterName: "Monitor Automático",
+                title: `[Caída] ${asset.assetCode} ${asset.name} sin respuesta`,
+                description: `El equipo crítico dejó de responder en ${host} (${asset.monitorMethod}) tras ${cfg.failThreshold} chequeos consecutivos.`,
+                priority: "CRITICA",
+                status: "ABIERTO",
+                source: "MONITOR",
+                responseDueAt: deadlines.responseDueAt,
+                resolutionDueAt: deadlines.resolutionDueAt,
+              },
+            }),
         });
         await prisma.ticketEvent.create({
           data: {

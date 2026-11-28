@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@server/db/prisma";
+import { createWithSequentialCode } from "@server/db/sequences";
 import { requireAuth } from "@server/security/auth";
 import { logAudit } from "@server/security/audit";
 import { invalidateCache, DASHBOARD_CACHE_KEY } from "@server/db/redis";
@@ -12,10 +13,10 @@ const assignmentSchema = z.object({
   conditionNotes: z.string().trim().optional().nullable(),
 });
 
-async function generateActaNumber(): Promise<string> {
+async function generateActaNumber(offset = 0): Promise<string> {
   const year = new Date().getFullYear();
   const count = await prisma.assignment.count();
-  let seq = count + 1;
+  let seq = count + 1 + offset;
   while (true) {
     const candidate = `ACTA-${year}-${String(seq).padStart(3, "0")}`;
     const exists = await prisma.assignment.findUnique({
@@ -69,34 +70,38 @@ export async function POST(req: NextRequest) {
     }
 
     const { assetId, employeeId, assignedDate, conditionNotes } = parsed.data;
-    const actaNumber = await generateActaNumber();
     const employee = await prisma.employee.findUnique({ where: { id: employeeId } });
 
-    const [assignment] = await prisma.$transaction([
-      prisma.assignment.create({
-        data: {
-          actaNumber,
-          assetId,
-          employeeId,
-          assignedByUserId: session.userId,
-          assignedDate: assignedDate ? new Date(assignedDate) : new Date(),
-          conditionNotes: conditionNotes || null,
-        },
-        include: {
-          asset: true,
-          employee: { include: { department: true } },
-          assignedBy: { select: { id: true, name: true } },
-        },
-      }),
-      prisma.asset.update({
-        where: { id: assetId },
-        data: {
-          assignedEmployeeId: employeeId,
-          departmentId: employee?.departmentId ?? undefined,
-          status: "OPERATIVO",
-        },
-      }),
-    ]);
+    const [assignment] = await createWithSequentialCode({
+      lockName: "assignment:ACTA",
+      generateCode: (offset) => generateActaNumber(offset),
+      createRecord: (actaNumber) =>
+        prisma.$transaction([
+          prisma.assignment.create({
+            data: {
+              actaNumber,
+              assetId,
+              employeeId,
+              assignedByUserId: session.userId,
+              assignedDate: assignedDate ? new Date(assignedDate) : new Date(),
+              conditionNotes: conditionNotes || null,
+            },
+            include: {
+              asset: true,
+              employee: { include: { department: true } },
+              assignedBy: { select: { id: true, name: true } },
+            },
+          }),
+          prisma.asset.update({
+            where: { id: assetId },
+            data: {
+              assignedEmployeeId: employeeId,
+              departmentId: employee?.departmentId ?? undefined,
+              status: "OPERATIVO",
+            },
+          }),
+        ]),
+    });
 
     await logAudit({
       session,

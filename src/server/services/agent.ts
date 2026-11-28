@@ -2,6 +2,7 @@ import "server-only";
 import crypto from "crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@server/db/prisma";
+import { createWithSequentialCode } from "@server/db/sequences";
 import { getSettingRaw, setSetting } from "@server/config/settings";
 import { notify } from "@server/jobs/notify";
 import { logAudit } from "@server/security/audit";
@@ -198,9 +199,9 @@ export function detectAgentAnomalies(
   return anomalies;
 }
 
-async function generateAutoPcCode(): Promise<string> {
+async function generateAutoPcCode(offset = 0): Promise<string> {
   const count = await prisma.asset.count({ where: { category: "COMPUTADORA" } });
-  let seq = count + 1;
+  let seq = count + 1 + offset;
   while (true) {
     const candidate = `IT-PC-${String(seq).padStart(3, "0")}`;
     const exists = await prisma.asset.findUnique({ where: { assetCode: candidate } });
@@ -300,31 +301,35 @@ export async function processAgentCheckin(payload: AgentCheckinPayload) {
     const isServer =
       (payload.os || "").toLowerCase().includes("server") ||
       (payload.chassisType || "").toLowerCase().includes("server");
-    const assetCode = await generateAutoPcCode();
 
-    asset = await prisma.asset.create({
-      data: {
-        assetCode,
-        name: payload.model
-          ? `${payload.brand ? `${payload.brand} ` : ""}${payload.model} (${cleanHostname})`
-          : `PC ${cleanHostname}`,
-        category: isServer ? "SERVIDOR" : "COMPUTADORA",
-        subcategory: isServer
-          ? "Servidor Torre"
-          : isLaptop
-            ? "Laptop"
-            : "Desktop / Torre",
-        brand: payload.brand || null,
-        model: payload.model || null,
-        serialNumber: cleanSerial,
-        status: "OPERATIVO",
-        hostname: cleanHostname,
-        agentVersion: payload.agentVersion || "1.0",
-        agentLastSeenAt: now,
-        agentSnapshot: newSnapshot as unknown as Prisma.InputJsonValue,
-        specs: mergedSpecs,
-        notes: "Equipo detectado y registrado automáticamente por el Agente Windows.",
-      },
+    asset = await createWithSequentialCode({
+      lockName: "asset:COMPUTADORA",
+      generateCode: (offset) => generateAutoPcCode(offset),
+      createRecord: (assetCode) =>
+        prisma.asset.create({
+          data: {
+            assetCode,
+            name: payload.model
+              ? `${payload.brand ? `${payload.brand} ` : ""}${payload.model} (${cleanHostname})`
+              : `PC ${cleanHostname}`,
+            category: isServer ? "SERVIDOR" : "COMPUTADORA",
+            subcategory: isServer
+              ? "Servidor Torre"
+              : isLaptop
+                ? "Laptop"
+                : "Desktop / Torre",
+            brand: payload.brand || null,
+            model: payload.model || null,
+            serialNumber: cleanSerial,
+            status: "OPERATIVO",
+            hostname: cleanHostname,
+            agentVersion: payload.agentVersion || "1.0",
+            agentLastSeenAt: now,
+            agentSnapshot: newSnapshot as unknown as Prisma.InputJsonValue,
+            specs: mergedSpecs,
+            notes: "Equipo detectado y registrado automáticamente por el Agente Windows.",
+          },
+        }),
     });
 
     await logAudit({

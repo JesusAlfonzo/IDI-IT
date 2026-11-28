@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@server/db/prisma";
+import { createWithSequentialCode } from "@server/db/sequences";
 import { logAudit } from "@server/security/audit";
 import { invalidateCache, DASHBOARD_CACHE_KEY } from "@server/db/redis";
 import { ASSET_CATEGORIES } from "@shared/constants";
@@ -16,11 +17,14 @@ import {
 } from "@/server/http/api-handler";
 import type { AssetCategory, AssetStatus, Prisma } from "@prisma/client";
 
-async function generateNextAssetCode(category: AssetCategory): Promise<string> {
+async function generateNextAssetCode(
+  category: AssetCategory,
+  offset = 0
+): Promise<string> {
   const catMeta = ASSET_CATEGORIES.find((c) => c.value === category);
   const prefix = catMeta?.prefix || "IT-EQ";
   const count = await prisma.asset.count({ where: { category } });
-  let seq = count + 1;
+  let seq = count + 1 + offset;
   while (true) {
     const candidate = `${prefix}-${String(seq).padStart(3, "0")}`;
     const exists = await prisma.asset.findUnique({ where: { assetCode: candidate } });
@@ -105,52 +109,66 @@ export const POST = withApiHandler(
   { name: "assets.post", roles: ["ADMIN", "TECH"] },
   async ({ req, session }) => {
     const d = await parseJsonBody(req, createAssetSchema);
-    const assetCode =
-      d.assetCode && d.assetCode.length > 0
-        ? d.assetCode.toUpperCase()
-        : await generateNextAssetCode(d.category);
+    const explicitCode =
+      d.assetCode && d.assetCode.length > 0 ? d.assetCode.toUpperCase() : null;
 
-    const existingCode = await prisma.asset.findUnique({ where: { assetCode } });
-    if (existingCode) {
-      throw new AppError(
-        `El código ${assetCode} ya está registrado.`,
-        409,
-        "CONFLICT"
-      );
+    if (explicitCode) {
+      const existingCode = await prisma.asset.findUnique({
+        where: { assetCode: explicitCode },
+      });
+      if (existingCode) {
+        throw new AppError(
+          `El código ${explicitCode} ya está registrado.`,
+          409,
+          "CONFLICT"
+        );
+      }
     }
 
-    const asset = await prisma.asset.create({
-      data: {
-        assetCode,
-        name: d.name,
-        category: d.category,
-        subcategory: d.subcategory,
-        brand: d.brand || null,
-        model: d.model || null,
-        serialNumber: d.serialNumber || null,
-        status: d.status,
-        location: d.location || null,
-        departmentId: d.departmentId || null,
-        assignedEmployeeId: d.assignedEmployeeId || null,
-        specs: d.specs || {},
-        purchaseDate: parseOptionalDate(d.purchaseDate, "Fecha de compra"),
-        warrantyExpiry: parseOptionalDate(d.warrantyExpiry, "Vencimiento de garantía"),
-        supplier: d.supplier || null,
-        supplierId: d.supplierId || null,
-        purchaseCost: d.purchaseCost ?? null,
-        currency: d.currency,
-        notes: d.notes || null,
-        monitorEnabled: d.monitorEnabled,
-        monitorHost: d.monitorHost || (d.specs?.ipAddress as string) || null,
-        monitorMethod: d.monitorMethod,
-        monitorPort: d.monitorPort ?? null,
-        isCritical: d.isCritical,
-      },
-      include: {
-        department: { select: { id: true, name: true } },
-        assignedEmployee: { select: { id: true, fullName: true } },
-      },
-    });
+    const buildAssetRecord = (assetCode: string) =>
+      prisma.asset.create({
+        data: {
+          assetCode,
+          name: d.name,
+          category: d.category,
+          subcategory: d.subcategory,
+          brand: d.brand || null,
+          model: d.model || null,
+          serialNumber: d.serialNumber || null,
+          status: d.status,
+          location: d.location || null,
+          departmentId: d.departmentId || null,
+          assignedEmployeeId: d.assignedEmployeeId || null,
+          specs: d.specs || {},
+          purchaseDate: parseOptionalDate(d.purchaseDate, "Fecha de compra"),
+          warrantyExpiry: parseOptionalDate(
+            d.warrantyExpiry,
+            "Vencimiento de garantía"
+          ),
+          supplier: d.supplier || null,
+          supplierId: d.supplierId || null,
+          purchaseCost: d.purchaseCost ?? null,
+          currency: d.currency,
+          notes: d.notes || null,
+          monitorEnabled: d.monitorEnabled,
+          monitorHost: d.monitorHost || (d.specs?.ipAddress as string) || null,
+          monitorMethod: d.monitorMethod,
+          monitorPort: d.monitorPort ?? null,
+          isCritical: d.isCritical,
+        },
+        include: {
+          department: { select: { id: true, name: true } },
+          assignedEmployee: { select: { id: true, fullName: true } },
+        },
+      });
+
+    const asset = explicitCode
+      ? await buildAssetRecord(explicitCode)
+      : await createWithSequentialCode({
+          lockName: `asset:${d.category}`,
+          generateCode: (offset) => generateNextAssetCode(d.category, offset),
+          createRecord: buildAssetRecord,
+        });
 
     await logAudit({
       session,

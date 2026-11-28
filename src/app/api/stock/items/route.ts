@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@server/db/prisma";
+import { createWithSequentialCode } from "@server/db/sequences";
 import { logAudit } from "@server/security/audit";
 import { generateNextSku, registerMovement, totalQuantity } from "@server/services/stock";
 import { invalidateCache, DASHBOARD_CACHE_KEY } from "@server/db/redis";
@@ -38,25 +39,31 @@ export const POST = withApiHandler(
   { name: "stock.items.post", roles: ["ADMIN", "TECH"] },
   async ({ req, session }) => {
     const d = await parseJsonBody(req, createStockItemSchema);
-    const sku =
-      d.sku && d.sku.length > 0
-        ? d.sku.toUpperCase()
-        : await generateNextSku(d.category);
+    const explicitSku = d.sku && d.sku.length > 0 ? d.sku.toUpperCase() : null;
 
-    const item = await prisma.stockItem.create({
-      data: {
-        sku,
-        name: d.name,
-        category: d.category,
-        unit: d.unit || "unidad",
-        minStock: d.minStock,
-        compatibleWith: d.compatibleWith || null,
-        supplierId: d.supplierId || null,
-        unitCost: d.unitCost ?? null,
-        currency: d.currency,
-        notes: d.notes || null,
-      },
-    });
+    const buildItem = (sku: string) =>
+      prisma.stockItem.create({
+        data: {
+          sku,
+          name: d.name,
+          category: d.category,
+          unit: d.unit || "unidad",
+          minStock: d.minStock,
+          compatibleWith: d.compatibleWith || null,
+          supplierId: d.supplierId || null,
+          unitCost: d.unitCost ?? null,
+          currency: d.currency,
+          notes: d.notes || null,
+        },
+      });
+
+    const item = explicitSku
+      ? await buildItem(explicitSku)
+      : await createWithSequentialCode({
+          lockName: `stock:${d.category}`,
+          generateCode: (offset) => generateNextSku(d.category, offset),
+          createRecord: buildItem,
+        });
 
     await logAudit({
       session,

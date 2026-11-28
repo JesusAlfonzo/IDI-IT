@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@server/db/prisma";
+import { createWithSequentialCode } from "@server/db/sequences";
 import { requireAuth } from "@server/security/auth";
 import { logAudit } from "@server/security/audit";
 import { invalidateCache, DASHBOARD_CACHE_KEY } from "@server/db/redis";
@@ -22,10 +23,10 @@ const reportSchema = z.object({
   includeMetrics: z.boolean().optional().default(true),
 });
 
-async function generateReportCode(): Promise<string> {
+async function generateReportCode(offset = 0): Promise<string> {
   const year = new Date().getFullYear();
   const count = await prisma.report.count();
-  let seq = count + 1;
+  let seq = count + 1 + offset;
   while (true) {
     const code = `INF-${year}-${String(seq).padStart(3, "0")}`;
     const exists = await prisma.report.findUnique({ where: { reportCode: code } });
@@ -63,7 +64,6 @@ export async function POST(req: NextRequest) {
     }
 
     const d = parsed.data;
-    const reportCode = await generateReportCode();
 
     let metricsSnapshot: Record<string, number> = {};
     if (d.includeMetrics) {
@@ -173,23 +173,28 @@ export async function POST(req: NextRequest) {
       };
     }
 
-    const report = await prisma.report.create({
-      data: {
-        reportCode,
-        title: d.title,
-        recipient: d.recipient,
-        reportType: d.reportType,
-        periodFrom: d.periodFrom ? new Date(d.periodFrom) : null,
-        periodTo: d.periodTo ? new Date(d.periodTo) : null,
-        summary: d.summary,
-        bodyContent: d.bodyContent,
-        recommendations: d.recommendations || null,
-        metricsSnapshot,
-        authorId: session.userId,
-      },
-      include: {
-        author: { select: { id: true, name: true } },
-      },
+    const report = await createWithSequentialCode({
+      lockName: "report:INF",
+      generateCode: (offset) => generateReportCode(offset),
+      createRecord: (reportCode) =>
+        prisma.report.create({
+          data: {
+            reportCode,
+            title: d.title,
+            recipient: d.recipient,
+            reportType: d.reportType,
+            periodFrom: d.periodFrom ? new Date(d.periodFrom) : null,
+            periodTo: d.periodTo ? new Date(d.periodTo) : null,
+            summary: d.summary,
+            bodyContent: d.bodyContent,
+            recommendations: d.recommendations || null,
+            metricsSnapshot,
+            authorId: session.userId,
+          },
+          include: {
+            author: { select: { id: true, name: true } },
+          },
+        }),
     });
 
     await logAudit({

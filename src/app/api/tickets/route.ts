@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@server/db/prisma";
+import { createWithSequentialCode } from "@server/db/sequences";
 import { invalidateCache, DASHBOARD_CACHE_KEY } from "@server/db/redis";
 import { logAudit } from "@server/security/audit";
 import { computeTicketDeadlines, evaluateTicketSla } from "@server/services/sla";
@@ -12,9 +13,9 @@ import {
 import { parseJsonBody, withApiHandler } from "@/server/http/api-handler";
 import type { Prisma, TicketPriority, TicketStatus } from "@prisma/client";
 
-async function generateTicketCode(): Promise<string> {
+async function generateTicketCode(offset = 0): Promise<string> {
   const count = await prisma.ticket.count();
-  let seq = count + 1;
+  let seq = count + 1 + offset;
   while (true) {
     const code = `TKT-${String(seq).padStart(4, "0")}`;
     const exists = await prisma.ticket.findUnique({ where: { ticketCode: code } });
@@ -96,29 +97,31 @@ export const POST = withApiHandler(
   async ({ req, session }) => {
     const d = await parseJsonBody(req, createTicketSchema);
     const now = new Date();
-    const [ticketCode, deadlines] = await Promise.all([
-      generateTicketCode(),
-      computeTicketDeadlines(d.priority, now),
-    ]);
+    const deadlines = await computeTicketDeadlines(d.priority, now);
 
-    const ticket = await prisma.ticket.create({
-      data: {
-        ticketCode,
-        assetId: d.assetId || null,
-        reporterName: d.reporterName,
-        departmentName: d.departmentName || null,
-        title: d.title,
-        description: d.description,
-        priority: d.priority,
-        status: "ABIERTO",
-        assignedToId: d.assignedToId || session.userId,
-        responseDueAt: deadlines.responseDueAt,
-        resolutionDueAt: deadlines.resolutionDueAt,
-      },
-      include: {
-        asset: { select: { id: true, assetCode: true, name: true } },
-        assignedTo: { select: { id: true, name: true } },
-      },
+    const ticket = await createWithSequentialCode({
+      lockName: "ticket:TKT",
+      generateCode: (offset) => generateTicketCode(offset),
+      createRecord: (ticketCode) =>
+        prisma.ticket.create({
+          data: {
+            ticketCode,
+            assetId: d.assetId || null,
+            reporterName: d.reporterName,
+            departmentName: d.departmentName || null,
+            title: d.title,
+            description: d.description,
+            priority: d.priority,
+            status: "ABIERTO",
+            assignedToId: d.assignedToId || session.userId,
+            responseDueAt: deadlines.responseDueAt,
+            resolutionDueAt: deadlines.resolutionDueAt,
+          },
+          include: {
+            asset: { select: { id: true, assetCode: true, name: true } },
+            assignedTo: { select: { id: true, name: true } },
+          },
+        }),
     });
 
     await prisma.ticketEvent.create({

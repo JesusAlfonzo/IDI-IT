@@ -17,10 +17,13 @@ const SKU_PREFIX: Record<StockCategory, string> = {
   OTRO: "STK-OTR",
 };
 
-export async function generateNextSku(category: StockCategory): Promise<string> {
+export async function generateNextSku(
+  category: StockCategory,
+  offset = 0
+): Promise<string> {
   const prefix = SKU_PREFIX[category] || "STK-IT";
   const count = await prisma.stockItem.count({ where: { category } });
-  let seq = count + 1;
+  let seq = count + 1 + offset;
   while (true) {
     const candidate = `${prefix}-${String(seq).padStart(3, "0")}`;
     const exists = await prisma.stockItem.findUnique({ where: { sku: candidate } });
