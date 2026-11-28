@@ -1,6 +1,7 @@
-import { prisma } from "./prisma";
-import { encryptSecret, decryptSecret, isEncryptedPayload } from "./crypto";
-import { getCachedJson, setCachedJson, invalidateCache } from "./redis";
+import "server-only";
+import { prisma } from "@server/db/prisma";
+import { encryptSecret, decryptSecret, isEncryptedPayload } from "@server/security/crypto";
+import { getCachedJson, setCachedJson, invalidateCache } from "@server/db/redis";
 
 const SETTINGS_CACHE_PREFIX = "setting:";
 

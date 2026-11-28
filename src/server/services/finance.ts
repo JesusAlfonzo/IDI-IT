@@ -1,10 +1,11 @@
+import "server-only";
 import type { BillingCycle } from "@prisma/client";
-import { prisma } from "./prisma";
+import { prisma } from "@server/db/prisma";
 import {
   getSettingJson,
   DEFAULT_FINANCE_CONFIG,
   type FinanceConfig,
-} from "./settings";
+} from "@server/config/settings";
 
 export function annualizeAmount(
   amount: number,

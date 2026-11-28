@@ -1,3 +1,4 @@
+import "server-only";
 import type { BillingCycle } from "@prisma/client";
 
 export interface SeatSummary {

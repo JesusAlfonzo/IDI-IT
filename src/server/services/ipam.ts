@@ -1,9 +1,10 @@
+import "server-only";
 import os from "os";
 import { execFile } from "child_process";
-import { prisma } from "./prisma";
-import { pingHost } from "./monitor";
-import { notify } from "./notify";
-import { normalizeMac } from "./agent";
+import { prisma } from "@server/db/prisma";
+import { pingHost } from "@server/jobs/monitor";
+import { notify } from "@server/jobs/notify";
+import { normalizeMac } from "@server/services/agent";
 
 export function parseCidr24(cidr: string): { prefix: string; baseIp: string } | null {
   const m = cidr.trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.\d{1,3}\/24$/);

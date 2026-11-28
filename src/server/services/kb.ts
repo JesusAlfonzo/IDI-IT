@@ -1,3 +1,4 @@
+import "server-only";
 export function slugifyKbTitle(title: string): string {
   return title
     .normalize("NFD")

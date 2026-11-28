@@ -1,5 +1,6 @@
-import { prisma } from "./prisma";
-import { notify } from "./notify";
+import "server-only";
+import { prisma } from "@server/db/prisma";
+import { notify } from "@server/jobs/notify";
 
 export type RenewalKind =
   | "LICENSE"

@@ -1,10 +1,11 @@
+import "server-only";
 import crypto from "crypto";
 import type { Prisma } from "@prisma/client";
-import { prisma } from "./prisma";
-import { getSettingRaw, setSetting } from "./settings";
-import { notify } from "./notify";
-import { logAudit } from "./audit";
-import { invalidateCache, DASHBOARD_CACHE_KEY } from "./redis";
+import { prisma } from "@server/db/prisma";
+import { getSettingRaw, setSetting } from "@server/config/settings";
+import { notify } from "@server/jobs/notify";
+import { logAudit } from "@server/security/audit";
+import { invalidateCache, DASHBOARD_CACHE_KEY } from "@server/db/redis";
 
 const JUNK_SERIALS = new Set([
   "",

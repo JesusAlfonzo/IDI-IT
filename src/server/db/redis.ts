@@ -1,3 +1,4 @@
+import "server-only";
 import Redis from "ioredis";
 
 const globalForRedis = globalThis as unknown as {
@@ -69,7 +70,6 @@ export async function checkLoginRateLimit(identifier: string): Promise<{
 }> {
   const key = `ratelimit:login:${identifier}`;
   const maxAttempts = 8;
-  const windowSeconds = 900; // 15 min
   try {
     const current = await redis.get(key);
     const count = current ? parseInt(current, 10) : 0;

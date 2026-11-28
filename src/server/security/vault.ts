@@ -1,8 +1,9 @@
+import "server-only";
 import bcrypt from "bcryptjs";
 import type { Role, VaultVisibility } from "@prisma/client";
-import { prisma } from "./prisma";
-import { redis } from "./redis";
-import type { SessionPayload } from "./auth";
+import { prisma } from "@server/db/prisma";
+import { redis } from "@server/db/redis";
+import type { SessionPayload } from "@server/security/auth";
 
 export const VAULT_UNLOCK_TTL_SECONDS = 60 * 10; // 10 minutos
 

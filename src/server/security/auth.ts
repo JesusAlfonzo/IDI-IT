@@ -1,9 +1,10 @@
+import "server-only";
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
-import { redis } from "./redis";
-import { prisma } from "./prisma";
+import { redis } from "@server/db/redis";
+import { prisma } from "@server/db/prisma";
 import type { Role } from "@prisma/client";
 
 export const SESSION_COOKIE_NAME = "idi_it_session";

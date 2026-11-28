@@ -1,8 +1,9 @@
+import "server-only";
 import type { MovementType, StockCategory } from "@prisma/client";
-import { prisma } from "./prisma";
-import { notify } from "./notify";
-import { logAudit } from "./audit";
-import type { SessionPayload } from "./auth";
+import { prisma } from "@server/db/prisma";
+import { notify } from "@server/jobs/notify";
+import { logAudit } from "@server/security/audit";
+import type { SessionPayload } from "@server/security/auth";
 
 const SKU_PREFIX: Record<StockCategory, string> = {
   TONER_TINTA: "STK-TON",

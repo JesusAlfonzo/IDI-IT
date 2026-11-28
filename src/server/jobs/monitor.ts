@@ -1,11 +1,12 @@
+import "server-only";
 import { execFile } from "child_process";
 import net from "net";
 import type { MonitorMethod } from "@prisma/client";
-import { prisma } from "./prisma";
-import { notify } from "./notify";
-import { computeTicketDeadlines, formatDurationES } from "./sla";
-import { getSettingJson, DEFAULT_MONITOR_CONFIG, type MonitorConfig } from "./settings";
-import { invalidateCache, DASHBOARD_CACHE_KEY } from "./redis";
+import { prisma } from "@server/db/prisma";
+import { notify } from "@server/jobs/notify";
+import { computeTicketDeadlines, formatDurationES } from "@server/services/sla";
+import { getSettingJson, DEFAULT_MONITOR_CONFIG, type MonitorConfig } from "@server/config/settings";
+import { invalidateCache, DASHBOARD_CACHE_KEY } from "@server/db/redis";
 
 export interface CheckResult {
   up: boolean;

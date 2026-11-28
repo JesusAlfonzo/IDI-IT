@@ -1,11 +1,12 @@
-import { prisma } from "./prisma";
-import { redis } from "./redis";
-import { runMonitorCycle, cleanupOldMonitorChecks } from "./monitor";
-import { evaluateTicketSla } from "./sla";
-import { notify } from "./notify";
-import { runDailyBackup } from "./backup";
-import { collectRenewals, runDailyRenewalsAndVaultChecks } from "./renewals";
-import { totalQuantity } from "./stock";
+import "server-only";
+import { prisma } from "@server/db/prisma";
+import { redis } from "@server/db/redis";
+import { runMonitorCycle, cleanupOldMonitorChecks } from "@server/jobs/monitor";
+import { evaluateTicketSla } from "@server/services/sla";
+import { notify } from "@server/jobs/notify";
+import { runDailyBackup } from "@server/jobs/backup";
+import { collectRenewals, runDailyRenewalsAndVaultChecks } from "@server/jobs/renewals";
+import { totalQuantity } from "@server/services/stock";
 
 const globalForScheduler = globalThis as unknown as {
   idiSchedulerStarted?: boolean;

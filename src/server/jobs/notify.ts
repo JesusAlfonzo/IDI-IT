@@ -1,6 +1,7 @@
+import "server-only";
 import nodemailer from "nodemailer";
-import { prisma } from "./prisma";
-import { redis } from "./redis";
+import { prisma } from "@server/db/prisma";
+import { redis } from "@server/db/redis";
 import {
   getSettingRaw,
   getSettingJson,
@@ -8,7 +9,7 @@ import {
   DEFAULT_NOTIFY_EVENTS,
   type QuietHoursConfig,
   type NotifyEventsConfig,
-} from "./settings";
+} from "@server/config/settings";
 
 export type NotifyEvent = keyof NotifyEventsConfig;
 

@@ -1,10 +1,11 @@
+import "server-only";
 import type { TicketPriority, TicketStatus } from "@prisma/client";
-import { prisma } from "./prisma";
+import { prisma } from "@server/db/prisma";
 import {
   getSettingJson,
   DEFAULT_BUSINESS_HOURS,
   type BusinessHoursConfig,
-} from "./settings";
+} from "@server/config/settings";
 
 export interface SlaPolicyData {
   priority: TicketPriority;

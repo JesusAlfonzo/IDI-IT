@@ -1,3 +1,4 @@
+import "server-only";
 export function buildAgentPowerShellScript(serverUrl: string, agentToken: string): string {
   const cleanUrl = serverUrl.replace(/\/+$/, "");
   return `# =====================================================================

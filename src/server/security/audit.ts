@@ -1,7 +1,8 @@
+import "server-only";
 import type { NextRequest } from "next/server";
 import type { Prisma } from "@prisma/client";
-import { prisma } from "./prisma";
-import type { SessionPayload } from "./auth";
+import { prisma } from "@server/db/prisma";
+import type { SessionPayload } from "@server/security/auth";
 
 const SENSITIVE_FIELDS = new Set([
   "password",
