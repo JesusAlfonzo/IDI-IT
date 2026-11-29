@@ -466,11 +466,12 @@ async function main() {
   // 9. Autodetección de subredes locales y de inventario
   for (const net of detectLocalServerSubnets()) {
     await prisma.subnet.upsert({
-      where: { cidr: net.cidr },
+      where: { cidr_site: { cidr: net.cidr, site: "Principal" } },
       update: {},
       create: {
         name: net.name,
         cidr: net.cidr,
+        site: "Principal",
         gateway: net.gateway,
         location: "Oficina Principal (Auto-detectada)",
       },
@@ -481,7 +482,7 @@ async function main() {
     const parsed = parseCidr24(cidr);
     if (!parsed) continue;
     await prisma.subnet.upsert({
-      where: { cidr },
+      where: { cidr_site: { cidr, site: "Principal" } },
       update: {},
       create: {
         name:
@@ -489,6 +490,7 @@ async function main() {
             ? "Red Telefonía IP (20.x)"
             : "Red Corporativa Datos (1.x)",
         cidr,
+        site: "Principal",
         gateway: `${parsed.prefix}.1`,
         vlanId: cidr === "192.168.20.0/24" ? 20 : 10,
       },

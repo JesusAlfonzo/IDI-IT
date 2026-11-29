@@ -181,6 +181,8 @@ model Employee {
   email        String?
   phone        String?
   departmentId Int?         @map("department_id")
+  active       Boolean      @default(true)
+  offboardedAt DateTime?    @map("offboarded_at")
   createdAt    DateTime     @default(now()) @map("created_at")
 
   department   Department?   @relation(fields: [departmentId], references: [id], onDelete: SetNull)
@@ -251,6 +253,16 @@ model Asset {
   @@index([status])
   @@index([serialNumber])
   @@index([monitorEnabled])
+  @@index([monitorEnabled, hostState])
+  @@index([monitorEnabled, isCritical])
+  @@index([hostname])
+  @@index([agentLastSeenAt])
+  @@index([warrantyExpiry])
+  @@index([purchaseDate])
+  @@index([departmentId])
+  @@index([assignedEmployeeId])
+  @@index([parentAssetId])
+  @@index([supplierId])
   @@map("assets")
 }
 
@@ -297,10 +309,12 @@ model Maintenance {
   technicianId  Int?              @map("technician_id")
   type          MaintenanceType
   status        MaintenanceStatus @default(PROGRAMADO)
-  scheduledDate DateTime          @map("scheduled_date")
-  completedDate DateTime?         @map("completed_date")
-  nextDueDate   DateTime?         @map("next_due_date")
-  description   String
+  scheduledDate  DateTime          @map("scheduled_date")
+  completedDate  DateTime?         @map("completed_date")
+  nextDueDate    DateTime?         @map("next_due_date")
+  recurrenceDays Int?              @map("recurrence_days")
+  checklist      Json?             @default("[]")
+  description    String
   partsReplaced String?           @map("parts_replaced")
   cost          Decimal?          @db.Decimal(12, 2)
   currency      String            @default("USD")
@@ -313,6 +327,8 @@ model Maintenance {
 
   @@index([assetId])
   @@index([status])
+  @@index([status, scheduledDate])
+  @@index([scheduledDate])
   @@index([nextDueDate])
   @@map("maintenances")
 }
@@ -349,6 +365,11 @@ model Ticket {
   @@index([status])
   @@index([priority])
   @@index([resolutionDueAt])
+  @@index([createdAt])
+  @@index([status, priority, createdAt])
+  @@index([status, resolvedAt])
+  @@index([assetId, source, status])
+  @@index([assignedToId])
   @@map("tickets")
 }
 
@@ -388,6 +409,8 @@ model AuditLog {
   user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([entity, entityId])
+  @@index([entity, entityId, createdAt])
+  @@index([userId, createdAt])
   @@index([createdAt])
   @@index([action])
   @@map("audit_logs")
@@ -426,6 +449,7 @@ model MonitorCheck {
   asset     Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
 
   @@index([assetId, checkedAt])
+  @@index([checkedAt])
   @@map("monitor_checks")
 }
 
@@ -494,6 +518,7 @@ model License {
   cost          Decimal?      @db.Decimal(12, 2)
   currency      String        @default("USD")
   billingCycle  BillingCycle  @default(ANUAL) @map("billing_cycle")
+  matchPattern  String?       @map("match_pattern")
   notes         String?
   createdAt     DateTime      @default(now()) @map("created_at")
   updatedAt     DateTime      @updatedAt @map("updated_at")
@@ -637,6 +662,11 @@ model StockMovement {
   asset         Asset?         @relation(fields: [assetId], references: [id], onDelete: SetNull)
 
   @@index([itemId, createdAt])
+  @@index([type, createdAt])
+  @@index([locationId, createdAt])
+  @@index([assetId])
+  @@index([ticketId])
+  @@index([maintenanceId])
   @@map("stock_movements")
 }
 
@@ -723,7 +753,8 @@ model KbArticle {
 model Subnet {
   id           Int              @id @default(autoincrement())
   name         String
-  cidr         String           @unique
+  cidr         String
+  site         String           @default("Principal")
   vlanId       Int?             @map("vlan_id")
   gateway      String?
   dnsServers   String?          @map("dns_servers")
@@ -737,6 +768,7 @@ model Subnet {
   reservations IpReservation[]
   discovered   DiscoveredHost[]
 
+  @@unique([cidr, site])
   @@map("subnets")
 }
 
@@ -763,6 +795,9 @@ model DiscoveredHost {
   ipAddress   String   @map("ip_address")
   macAddress  String?  @map("mac_address")
   hostname    String?
+  vendor      String?
+  deviceType  String?  @map("device_type")
+  openPorts   Int[]    @default([]) @map("open_ports")
   latencyMs   Int?     @map("latency_ms")
   alive       Boolean  @default(true)
   firstSeenAt DateTime @default(now()) @map("first_seen_at")
