@@ -1,9 +1,10 @@
 import "server-only";
-import type { MovementType, StockCategory } from "@prisma/client";
+import type { MovementType, Prisma, StockCategory } from "@prisma/client";
 import { prisma } from "@server/db/prisma";
 import { notify } from "@server/jobs/notify";
 import { logAudit } from "@server/security/audit";
 import type { SessionPayload } from "@server/security/auth";
+import { AppError } from "@/server/http/api-handler";
 
 const SKU_PREFIX: Record<StockCategory, string> = {
   TONER_TINTA: "STK-TON",
@@ -107,62 +108,107 @@ export interface RegisterMovementInput {
 
 export async function registerMovement(
   input: RegisterMovementInput,
-  session?: SessionPayload | null
+  session?: SessionPayload | null,
+  tx?: Prisma.TransactionClient
 ) {
   if (input.type === "TRANSFERENCIA") {
     if (!input.toLocationId || input.toLocationId === input.locationId) {
-      throw new Error("Selecciona un almacén destino distinto al de origen.");
+      throw new AppError(
+        "Selecciona un almacén destino distinto al de origen.",
+        400,
+        "VALIDATION_ERROR"
+      );
     }
   }
 
-  const result = await prisma.$transaction(async (tx) => {
-    const item = await tx.stockItem.findUnique({
+  const executeMovement = async (client: Prisma.TransactionClient) => {
+    const item = await client.stockItem.findUnique({
       where: { id: input.itemId },
-      include: { levels: true },
     });
-    if (!item) throw new Error("Artículo de stock no encontrado.");
+    if (!item) {
+      throw new AppError(
+        "Artículo de stock no encontrado.",
+        404,
+        "NOT_FOUND"
+      );
+    }
 
-    const prevTotal = totalQuantity(item.levels);
-    const originRow = item.levels.find((l) => l.locationId === input.locationId);
-    const destRow = input.toLocationId
-      ? item.levels.find((l) => l.locationId === input.toLocationId)
-      : undefined;
-
-    const calc = computeNewLevels({
-      type: input.type,
-      currentOriginQty: originRow?.quantity ?? 0,
-      currentDestQty: destRow?.quantity ?? 0,
-      quantity: input.quantity,
-    });
-
-    await tx.stockLevel.upsert({
+    await client.stockLevel.upsert({
       where: {
         itemId_locationId: { itemId: item.id, locationId: input.locationId },
       },
-      update: { quantity: calc.newOriginQty },
+      update: {},
       create: {
         itemId: item.id,
         locationId: input.locationId,
-        quantity: calc.newOriginQty,
+        quantity: 0,
       },
     });
 
-    if (input.type === "TRANSFERENCIA" && input.toLocationId && calc.newDestQty !== undefined) {
-      await tx.stockLevel.upsert({
+    if (input.type === "TRANSFERENCIA" && input.toLocationId) {
+      await client.stockLevel.upsert({
         where: {
           itemId_locationId: { itemId: item.id, locationId: input.toLocationId },
         },
-        update: { quantity: calc.newDestQty },
+        update: {},
         create: {
           itemId: item.id,
           locationId: input.toLocationId,
-          quantity: calc.newDestQty,
+          quantity: 0,
         },
       });
     }
 
+    await client.$queryRaw`SELECT quantity FROM "stock_levels" WHERE "item_id" = ${input.itemId} FOR UPDATE`;
+
+    const currentLevels = await client.stockLevel.findMany({
+      where: { itemId: item.id },
+    });
+
+    const prevTotal = totalQuantity(currentLevels);
+    const originRow = currentLevels.find((l) => l.locationId === input.locationId);
+    const destRow = input.toLocationId
+      ? currentLevels.find((l) => l.locationId === input.toLocationId)
+      : undefined;
+
+    let calc: ReturnType<typeof computeNewLevels>;
+    try {
+      calc = computeNewLevels({
+        type: input.type,
+        currentOriginQty: originRow?.quantity ?? 0,
+        currentDestQty: destRow?.quantity ?? 0,
+        quantity: input.quantity,
+      });
+    } catch (err) {
+      throw new AppError(
+        err instanceof Error ? err.message : "Cantidad de stock inválida.",
+        400,
+        "VALIDATION_ERROR"
+      );
+    }
+
+    await client.stockLevel.update({
+      where: {
+        itemId_locationId: { itemId: item.id, locationId: input.locationId },
+      },
+      data: { quantity: calc.newOriginQty },
+    });
+
+    if (
+      input.type === "TRANSFERENCIA" &&
+      input.toLocationId &&
+      calc.newDestQty !== undefined
+    ) {
+      await client.stockLevel.update({
+        where: {
+          itemId_locationId: { itemId: item.id, locationId: input.toLocationId },
+        },
+        data: { quantity: calc.newDestQty },
+      });
+    }
+
     if (input.type === "ENTRADA" && input.unitCost != null && input.unitCost >= 0) {
-      await tx.stockItem.update({
+      await client.stockItem.update({
         where: { id: item.id },
         data: {
           unitCost: input.unitCost,
@@ -174,7 +220,7 @@ export async function registerMovement(
     const storedQty =
       input.type === "AJUSTE" ? Math.abs(calc.deltaSigned) : input.quantity;
 
-    const movement = await tx.stockMovement.create({
+    const movement = await client.stockMovement.create({
       data: {
         itemId: item.id,
         type: input.type,
@@ -200,11 +246,17 @@ export async function registerMovement(
       },
     });
 
-    const newLevels = await tx.stockLevel.findMany({ where: { itemId: item.id } });
+    const newLevels = await client.stockLevel.findMany({
+      where: { itemId: item.id },
+    });
     const newTotal = totalQuantity(newLevels);
 
     return { movement, item, prevTotal, newTotal };
-  });
+  };
+
+  const result = tx
+    ? await executeMovement(tx)
+    : await prisma.$transaction((innerTx) => executeMovement(innerTx));
 
   await logAudit({
     session,

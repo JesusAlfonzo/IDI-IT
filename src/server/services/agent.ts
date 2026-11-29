@@ -200,7 +200,9 @@ export function detectAgentAnomalies(
 }
 
 async function generateAutoPcCode(offset = 0): Promise<string> {
-  const count = await prisma.asset.count({ where: { category: "COMPUTADORA" } });
+  const count = await prisma.asset.count({
+    where: { category: { in: ["COMPUTADORA", "SERVIDOR"] } },
+  });
   let seq = count + 1 + offset;
   while (true) {
     const candidate = `IT-PC-${String(seq).padStart(3, "0")}`;
@@ -362,24 +364,68 @@ export async function processAgentCheckin(payload: AgentCheckinPayload) {
     });
   }
 
-  // Actualizar software reportado por el agente (sin borrar entradas manuales con clave)
+  // Actualizar software reportado por el agente mediante diff incremental (sin borrar entradas manuales)
   if (Array.isArray(payload.software) && payload.software.length > 0) {
-    await prisma.assetSoftware.deleteMany({
-      where: { assetId: asset.id, notes: "[Agente]" },
-    });
-    const cleanSw = payload.software
-      .filter((s) => s.name && s.name.trim().length > 1)
-      .slice(0, 120)
-      .map((s) => ({
-        assetId: asset!.id,
-        name: s.name.trim().slice(0, 140),
-        version: s.version ? s.version.trim().slice(0, 60) : null,
-        licenseType: "Detectado",
-        notes: "[Agente]",
-      }));
-    if (cleanSw.length > 0) {
-      await prisma.assetSoftware.createMany({ data: cleanSw });
+    const incomingMap = new Map<string, { name: string; version: string | null }>();
+    for (const s of payload.software) {
+      if (!s.name || s.name.trim().length <= 1) continue;
+      const name = s.name.trim().slice(0, 140);
+      const version = s.version ? s.version.trim().slice(0, 60) : null;
+      const key = `${name}\u0000${version ?? ""}`;
+      if (!incomingMap.has(key)) {
+        incomingMap.set(key, { name, version });
+        if (incomingMap.size >= 120) break;
+      }
     }
+
+    const assetId = asset.id;
+    await prisma.$transaction(async (tx) => {
+      const existingRows = await tx.assetSoftware.findMany({
+        where: { assetId, notes: "[Agente]" },
+        select: { id: true, name: true, version: true },
+      });
+
+      const keptKeys = new Set<string>();
+      const idsToDelete: number[] = [];
+
+      for (const row of existingRows) {
+        const key = `${row.name}\u0000${row.version ?? ""}`;
+        if (incomingMap.has(key) && !keptKeys.has(key)) {
+          keptKeys.add(key);
+        } else {
+          idsToDelete.push(row.id);
+        }
+      }
+
+      const toCreate: {
+        assetId: number;
+        name: string;
+        version: string | null;
+        licenseType: string;
+        notes: string;
+      }[] = [];
+
+      for (const [key, item] of incomingMap) {
+        if (!keptKeys.has(key)) {
+          toCreate.push({
+            assetId,
+            name: item.name,
+            version: item.version,
+            licenseType: "Detectado",
+            notes: "[Agente]",
+          });
+        }
+      }
+
+      if (idsToDelete.length > 0) {
+        await tx.assetSoftware.deleteMany({
+          where: { id: { in: idsToDelete } },
+        });
+      }
+      if (toCreate.length > 0) {
+        await tx.assetSoftware.createMany({ data: toCreate });
+      }
+    });
   }
 
   await prisma.agentReport.create({
@@ -407,6 +453,8 @@ export async function processAgentCheckin(payload: AgentCheckinPayload) {
     });
   }
 
-  await invalidateCache(DASHBOARD_CACHE_KEY);
+  if (createdNew || anomalies.length > 0) {
+    await invalidateCache(DASHBOARD_CACHE_KEY);
+  }
   return { asset, createdNew, anomalies };
 }
