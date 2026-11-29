@@ -77,3 +77,41 @@ test("Primitivos de carga ofrecen variantes TableLoadingSkeleton, CardListSkelet
     );
   }
 });
+
+test("Navegación rápida: loading.tsx presente, Turbopack/optimizePackageImports activos y xlsx diferido", () => {
+  assert.ok(
+    fs.existsSync(path.join(root, "src/app/(dashboard)/loading.tsx")),
+    "Falta src/app/(dashboard)/loading.tsx para streaming inmediato de rutas dinámicas"
+  );
+
+  const nextConfig = fs.readFileSync(path.join(root, "next.config.ts"), "utf8");
+  assert.ok(
+    nextConfig.includes("optimizePackageImports") && nextConfig.includes("lucide-react"),
+    "next.config.ts debe optimizar lucide-react con optimizePackageImports"
+  );
+
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+  assert.ok(
+    pkg.scripts.dev.includes("--turbopack"),
+    "El script dev debe incluir --turbopack"
+  );
+
+  const pagesAndFeatures = [
+    "src/features/import/components/BulkImportDialog.tsx",
+    "src/features/stock/export-stock-excel.ts",
+    "src/app/(dashboard)/equipos/page.tsx",
+    "src/app/(dashboard)/mantenimientos/page.tsx",
+    "src/app/(dashboard)/auditoria/page.tsx",
+    "src/app/(dashboard)/reportes/page.tsx",
+    "src/app/(dashboard)/metricas/page.tsx",
+    "src/app/(dashboard)/costos/page.tsx",
+  ];
+
+  for (const rel of pagesAndFeatures) {
+    const content = fs.readFileSync(path.join(root, rel), "utf8");
+    assert.ok(
+      !/^import\s+.*from\s+["']xlsx["']/m.test(content),
+      `${rel} no debe importar xlsx de forma estática en la carga inicial`
+    );
+  }
+});
