@@ -19,6 +19,7 @@ function parseEnvValue(envContent: string, key: string): string | undefined {
   const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const m = envContent.match(new RegExp(`^\\s*${escapedKey}\\s*=\\s*(.*)$`, "m"));
   if (!m) return undefined;
+  
   const raw = m[1].replace(/\r$/, "").trim();
   if (
     (raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2) ||
