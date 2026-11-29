@@ -35,6 +35,17 @@ export interface SessionPayload {
   jti: string;
 }
 
+interface DbUserLite {
+  id: number;
+  email: string;
+  name: string;
+  role: Role;
+  active: boolean;
+}
+
+const USER_CACHE_TTL_MS = 5_000;
+const userSessionCache = new Map<number, { user: DbUserLite; expiresAt: number }>();
+
 export async function createSession(user: {
   id: number;
   email: string;
@@ -42,12 +53,14 @@ export async function createSession(user: {
   role: Role;
 }): Promise<string> {
   const jti = randomUUID();
+  const iatMs = Date.now();
   const token = await new SignJWT({
     userId: user.id,
     email: user.email,
     name: user.name,
     role: user.role,
     jti,
+    iatMs,
   })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
@@ -76,6 +89,31 @@ export async function revokeSession(token: string): Promise<void> {
   }
 }
 
+export async function invalidateUserSessions(userId: number): Promise<void> {
+  userSessionCache.delete(userId);
+
+  const nowMs = Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+
+  try {
+    await Promise.all([
+      redis.set(`user:revoked_before:${userId}`, String(nowSec), "EX", SESSION_TTL_SECONDS),
+      redis.set(`user:revoked_before_ms:${userId}`, String(nowMs), "EX", SESSION_TTL_SECONDS),
+    ]);
+  } catch {
+    // ignore if Redis temporarily offline
+  }
+
+  try {
+    const unlockKeys = await redis.keys(`vault:unlock:${userId}:*`);
+    if (unlockKeys.length > 0) {
+      await redis.del(...unlockKeys);
+    }
+  } catch {
+    // ignore if Redis temporarily offline
+  }
+}
+
 export async function getSessionFromToken(token?: string): Promise<SessionPayload | null> {
   if (!token) return null;
   try {
@@ -85,16 +123,46 @@ export async function getSessionFromToken(token?: string): Promise<SessionPayloa
     if (!jti || !userId) return null;
 
     try {
-      const revoked = await redis.get(`revoked:${jti}`);
+      const [revoked, revokedBeforeMsRaw, revokedBeforeSecRaw] = await Promise.all([
+        redis.get(`revoked:${jti}`),
+        redis.get(`user:revoked_before_ms:${userId}`),
+        redis.get(`user:revoked_before:${userId}`),
+      ]);
       if (revoked) return null;
+
+      if (revokedBeforeMsRaw && typeof payload.iatMs === "number") {
+        if (payload.iatMs <= Number(revokedBeforeMsRaw)) return null;
+      } else if (revokedBeforeSecRaw) {
+        if ((payload.iat ?? 0) <= Number(revokedBeforeSecRaw)) return null;
+      }
     } catch {
       // ignore if redis unreachable
     }
 
-    const dbUser = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { id: true, email: true, name: true, role: true, active: true },
-    });
+    const now = Date.now();
+    const cached = userSessionCache.get(userId);
+    let dbUser: DbUserLite | null = null;
+
+    if (cached && cached.expiresAt > now) {
+      dbUser = cached.user;
+    } else {
+      if (cached) userSessionCache.delete(userId);
+      dbUser = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { id: true, email: true, name: true, role: true, active: true },
+      });
+      if (dbUser && dbUser.active) {
+        if (userSessionCache.size > 500) {
+          for (const [k, v] of userSessionCache.entries()) {
+            if (v.expiresAt <= now) userSessionCache.delete(k);
+          }
+        }
+        userSessionCache.set(userId, {
+          user: dbUser,
+          expiresAt: now + USER_CACHE_TTL_MS,
+        });
+      }
+    }
 
     if (!dbUser || !dbUser.active) return null;
 
