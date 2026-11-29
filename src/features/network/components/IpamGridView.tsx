@@ -1,9 +1,19 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { Radar, Plus, Sparkles, AlertTriangle, X } from "lucide-react";
+import {
+  Radar,
+  Plus,
+  Sparkles,
+  AlertTriangle,
+  X,
+  Building2,
+  ChevronLeft,
+  ChevronRight,
+  Cpu,
+} from "lucide-react";
 import { ASSET_CATEGORIES, getCategoryLabel } from "@shared/constants";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -21,11 +31,40 @@ import {
   type SubnetSummary,
 } from "@/features/network/types";
 
+export interface PaginationBlocks {
+  blockIndex: number;
+  blockCount: number;
+  blockLabel: string;
+  totalUsableHosts: number;
+}
+
+export type EnrichedDiscovered = NonNullable<IpCell["discovered"]> & {
+  vendor?: string | null;
+  deviceType?: string | null;
+  openPorts?: number[];
+  suggestedCategory?: string | null;
+};
+
+export type EnrichedIpCell = Omit<IpCell, "discovered"> & {
+  discovered?: EnrichedDiscovered | null;
+};
+
+export type EnrichedSubnetSummary = SubnetSummary & {
+  site?: string;
+  summary: SubnetSummary["summary"] & {
+    totalUsableHosts?: number;
+  };
+  paginationBlocks?: PaginationBlocks;
+};
+
 interface IpamGridViewProps {
-  subnets: SubnetSummary[];
+  subnets: EnrichedSubnetSummary[];
   activeSubnetId: number | null;
   onSelectSubnet: (id: number) => void;
-  cells: IpCell[];
+  cells: EnrichedIpCell[];
+  blockIndex?: number;
+  onBlockChange?: (blockIndex: number) => void;
+  paginationBlocks?: PaginationBlocks;
   scanning: boolean;
   onScanNow: () => void;
   onAutodetect: () => void;
@@ -33,22 +72,57 @@ interface IpamGridViewProps {
   onCellActionSuccess: () => void;
 }
 
+function formatBlockOptionLabel(
+  cidr: string,
+  idx: number,
+  totalBlocks: number
+): string {
+  const m = cidr.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/);
+  if (!m) return `Bloque ${idx + 1} de ${totalBlocks}`;
+  const baseInt =
+    (((Number(m[1]) << 24) |
+      (Number(m[2]) << 16) |
+      (Number(m[3]) << 8) |
+      Number(m[4])) >>>
+      0);
+  const blockStart = (baseInt + idx * 256) >>> 0;
+  const p3 = `${(blockStart >>> 24) & 255}.${(blockStart >>> 16) & 255}.${(blockStart >>> 8) & 255}`;
+  return `Bloque ${idx + 1} de ${totalBlocks} — ${p3}.x`;
+}
+
 export function IpamGridView({
   subnets,
   activeSubnetId,
   onSelectSubnet,
   cells,
+  blockIndex = 0,
+  onBlockChange,
+  paginationBlocks,
   scanning,
   onScanNow,
   onAutodetect,
   onOpenNewSubnet,
   onCellActionSuccess,
 }: IpamGridViewProps) {
-  const [selectedCell, setSelectedCell] = useState<IpCell | null>(null);
+  const [selectedCell, setSelectedCell] = useState<EnrichedIpCell | null>(null);
   const [cellLabel, setCellLabel] = useState("");
   const [cellCategory, setCellCategory] = useState("COMPUTADORA");
 
   const currentSubnet = subnets.find((s) => s.id === activeSubnetId);
+  const effectivePagination = paginationBlocks ?? currentSubnet?.paginationBlocks;
+  const blockCount = effectivePagination?.blockCount ?? 1;
+  const currentTotalUsable =
+    effectivePagination?.totalUsableHosts ??
+    currentSubnet?.summary.totalUsableHosts ??
+    (cells.length || 254);
+
+  const blockOptions = useMemo(() => {
+    if (!currentSubnet || blockCount <= 1) return [];
+    return Array.from({ length: blockCount }, (_, i) => ({
+      value: i,
+      label: formatBlockOptionLabel(currentSubnet.cidr, i, blockCount),
+    }));
+  }, [currentSubnet, blockCount]);
 
   async function handleCellAction(action: "reserve" | "adopt_rogue") {
     if (!selectedCell || !activeSubnetId || !cellLabel.trim()) return;
@@ -85,6 +159,11 @@ export function IpamGridView({
       <div className="flex flex-wrap items-center gap-2">
         {subnets.map((s) => {
           const active = activeSubnetId === s.id;
+          const totalHosts =
+            s.summary.totalUsableHosts ??
+            s.paginationBlocks?.totalUsableHosts ??
+            254;
+          const siteName = s.site || "Principal";
           return (
             <button
               key={s.id}
@@ -98,11 +177,16 @@ export function IpamGridView({
                   : "bg-card text-foreground border-border hover:bg-accent"
               }`}
             >
-              <span className="font-semibold block">{s.name}</span>
+              <span className="font-semibold flex items-center gap-1.5">
+                <span>{s.name}</span>
+                <span className="text-[10px] font-normal opacity-80 px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10">
+                  {siteName}
+                </span>
+              </span>
               <span className="font-mono text-[11px] opacity-80">
                 {s.cidr}
-                {s.vlanId ? ` · VLAN ${s.vlanId}` : ""} ·{" "}
-                {s.summary.usedCount}/254
+                {s.vlanId ? ` · VLAN ${s.vlanId}` : ""} · {s.summary.usedCount}/
+                {totalHosts}
               </span>
             </button>
           );
@@ -120,14 +204,26 @@ export function IpamGridView({
       {currentSubnet && (
         <Card className="p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="font-semibold text-base text-foreground">
-                {currentSubnet.name}{" "}
-                <span className="font-mono text-sm text-muted-foreground">
-                  ({currentSubnet.cidr})
-                </span>
-              </h2>
-              <p className="text-xs text-muted-foreground mt-0.5">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-semibold text-base text-foreground">
+                  {currentSubnet.name}{" "}
+                  <span className="font-mono text-sm text-muted-foreground">
+                    ({currentSubnet.cidr})
+                  </span>
+                </h2>
+                <Badge variant="secondary" className="gap-1">
+                  <Building2 className="size-3" />
+                  Sede: {currentSubnet.site || "Principal"}
+                </Badge>
+                {currentSubnet.vlanId && (
+                  <Badge variant="outline">VLAN {currentSubnet.vlanId}</Badge>
+                )}
+                <Badge variant="outline" className="font-mono">
+                  {currentSubnet.summary.usedCount}/{currentTotalUsable} IPs
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground">
                 Gateway:{" "}
                 <code className="font-mono text-foreground">
                   {currentSubnet.gateway || "—"}
@@ -143,9 +239,66 @@ export function IpamGridView({
 
             <Button size="sm" disabled={scanning} onClick={onScanNow}>
               <Radar className={`size-3.5 ${scanning ? "animate-spin" : ""}`} />
-              {scanning ? "Escaneando 254 IPs..." : "Escanear subred ahora"}
+              {scanning
+                ? `Escaneando ${cells.length || currentTotalUsable} IPs...`
+                : blockCount > 1
+                  ? `Escanear bloque ${blockIndex + 1}/${blockCount}`
+                  : "Escanear subred ahora"}
             </Button>
           </div>
+
+          {/* Paginador de bloques (/16 a /23) */}
+          {blockCount > 1 && onBlockChange && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs">
+              <span className="font-medium text-foreground font-mono">
+                Bloque {blockIndex + 1} de {blockCount} —{" "}
+                {effectivePagination?.blockLabel || ""}
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={blockIndex <= 0}
+                  onClick={() => {
+                    setSelectedCell(null);
+                    onBlockChange(Math.max(0, blockIndex - 1));
+                  }}
+                >
+                  <ChevronLeft className="size-3.5" />
+                  Anterior
+                </Button>
+                <div className="w-56">
+                  <NativeSelect
+                    value={String(blockIndex)}
+                    onChange={(e) => {
+                      setSelectedCell(null);
+                      onBlockChange(Number(e.target.value));
+                    }}
+                  >
+                    {blockOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={blockIndex >= blockCount - 1}
+                  onClick={() => {
+                    setSelectedCell(null);
+                    onBlockChange(Math.min(blockCount - 1, blockIndex + 1));
+                  }}
+                >
+                  Siguiente
+                  <ChevronRight className="size-3.5" />
+                </Button>
+              </div>
+            </div>
+          )}
 
           {(currentSubnet.summary.conflictCount > 0 ||
             currentSubnet.summary.rogueCount > 0) && (
@@ -197,18 +350,38 @@ export function IpamGridView({
             </span>
           </div>
 
-          {/* 254 IP Grid */}
+          {/* Dynamic CIDR Block IP Grid */}
           <div className="grid grid-cols-10 sm:grid-cols-16 md:grid-cols-20 lg:grid-cols-26 gap-1">
             {cells.map((cell) => {
               const label =
-                cell.assets[0]?.name || cell.reservation?.label || cell.state;
+                cell.assets[0]?.name ||
+                cell.reservation?.label ||
+                cell.discovered?.deviceType ||
+                cell.state;
+              const fpHint = cell.discovered?.vendor
+                ? ` (${cell.discovered.vendor})`
+                : "";
               return (
-                <Tooltip key={cell.octet}>
+                <Tooltip key={cell.ip}>
                   <TooltipTrigger asChild>
                     <button
                       onClick={() => {
                         setSelectedCell(cell);
-                        setCellLabel(cell.reservation?.label || "");
+                        setCellLabel(
+                          cell.reservation?.label ||
+                            (cell.state === "ROGUE"
+                              ? cell.discovered?.hostname || ""
+                              : "")
+                        );
+                        const suggested = cell.discovered?.suggestedCategory;
+                        const isValidCategory = ASSET_CATEGORIES.some(
+                          (c) => c.value === suggested
+                        );
+                        setCellCategory(
+                          isValidCategory && suggested
+                            ? suggested
+                            : "COMPUTADORA"
+                        );
                       }}
                       className={`h-7 rounded text-[11px] font-mono tabular-nums flex items-center justify-center transition-transform hover:scale-105 cursor-pointer ${CELL_COLORS[cell.state]}`}
                     >
@@ -217,6 +390,7 @@ export function IpamGridView({
                   </TooltipTrigger>
                   <TooltipContent>
                     <span className="font-mono">{cell.ip}</span> — {label}
+                    {fpHint}
                   </TooltipContent>
                 </Tooltip>
               );
@@ -229,11 +403,17 @@ export function IpamGridView({
       {selectedCell && (
         <Card className="p-5 space-y-3">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h3 className="font-mono font-semibold text-sm">
                 {selectedCell.ip}
               </h3>
               <Badge variant="outline">{selectedCell.state}</Badge>
+              {selectedCell.discovered?.deviceType && (
+                <Badge variant="secondary" className="font-mono gap-1">
+                  <Cpu className="size-3" />
+                  {selectedCell.discovered.deviceType}
+                </Badge>
+              )}
             </div>
             <Button
               variant="ghost"
@@ -262,14 +442,57 @@ export function IpamGridView({
           )}
 
           {selectedCell.discovered && (
-            <p className="text-xs text-muted-foreground rounded-lg border border-border bg-muted/20 p-3 font-mono">
-              Respondió ping ({selectedCell.discovered.latencyMs ?? 1} ms) ·
-              MAC:{" "}
-              <strong className="text-foreground">
-                {selectedCell.discovered.macAddress ||
-                  "No visible fuera de VLAN"}
-              </strong>
-            </p>
+            <div className="text-xs text-muted-foreground rounded-lg border border-border bg-muted/20 p-3 font-mono space-y-1.5">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span>
+                  Ping:{" "}
+                  <strong className="text-foreground">
+                    {selectedCell.discovered.latencyMs ?? 1} ms
+                  </strong>
+                </span>
+                <span>
+                  MAC:{" "}
+                  <strong className="text-foreground">
+                    {selectedCell.discovered.macAddress ||
+                      "No visible fuera de VLAN"}
+                  </strong>
+                </span>
+                {selectedCell.discovered.vendor && (
+                  <span>
+                    Fabricante:{" "}
+                    <strong className="text-foreground">
+                      {selectedCell.discovered.vendor}
+                    </strong>
+                  </span>
+                )}
+              </div>
+
+              {(selectedCell.discovered.hostname ||
+                (selectedCell.discovered.openPorts &&
+                  selectedCell.discovered.openPorts.length > 0)) && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5">
+                  {selectedCell.discovered.hostname && (
+                    <span>
+                      Hostname:{" "}
+                      <strong className="text-foreground">
+                        {selectedCell.discovered.hostname}
+                      </strong>
+                    </span>
+                  )}
+                  {selectedCell.discovered.openPorts &&
+                    selectedCell.discovered.openPorts.length > 0 && (
+                      <span>
+                        Puertos TCP abiertos:{" "}
+                        <strong className="text-foreground">
+                          {selectedCell.discovered.openPorts
+                            .map((p) => `:${p}`)
+                            .join(", ")}
+                        </strong>
+                      </span>
+                    )}
+                </div>
+              )}
+            </div>
           )}
 
           {selectedCell.state === "ROGUE" && (

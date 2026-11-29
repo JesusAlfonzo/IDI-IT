@@ -39,7 +39,7 @@ export function MonitorAddHostDialog({
   useEffect(() => {
     if (!open) return;
     let active = true;
-    fetch("/api/assets")
+    fetch("/api/assets?compact=1")
       .then(async (res) => {
         if (!res.ok) {
           const d = await res.json().catch(() => ({}));

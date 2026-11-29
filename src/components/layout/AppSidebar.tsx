@@ -141,6 +141,7 @@ export function SidebarNavContent({
                     <Link
                       key={item.href}
                       href={item.href}
+                      prefetch={true}
                       onClick={onNavigate}
                       className={cn(
                         "group relative flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] transition-all duration-150",

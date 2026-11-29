@@ -91,7 +91,10 @@ export function AppShell({
 
   useEffect(() => {
     let active = true;
+    let lastFetchedAt = 0;
+
     const loadAlerts = () => {
+      lastFetchedAt = Date.now();
       fetch("/api/dashboard")
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
@@ -117,15 +120,33 @@ export function AppShell({
       }
     };
 
+    const onTick = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
+      loadAlerts();
+    };
+
+    const onVisibilityChange = () => {
+      if (
+        document.visibilityState === "visible" &&
+        Date.now() - lastFetchedAt >= 15_000
+      ) {
+        loadAlerts();
+      }
+    };
+
     loadAlerts();
-    const id = setInterval(loadAlerts, 45_000);
+    const id = setInterval(onTick, 45_000);
     window.addEventListener("vault-state-change", loadAlerts);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       active = false;
       clearInterval(id);
       window.removeEventListener("vault-state-change", loadAlerts);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [pathname, user.role]);
+  }, [user.role]);
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
