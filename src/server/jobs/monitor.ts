@@ -14,15 +14,62 @@ export interface CheckResult {
   latencyMs: number | null;
 }
 
+export function isSafeMonitorHost(host: string): boolean {
+  if (!host || typeof host !== "string") return false;
+  if (/[\s\x00-\x1f\x7f]/.test(host)) return false;
+  if (host.startsWith("-")) return false;
+
+  let target = host;
+  if (/^https?:\/\//i.test(host)) {
+    try {
+      const parsed = new URL(host);
+      target = parsed.hostname;
+    } catch {
+      return false;
+    }
+  } else if (!/^[a-zA-Z0-9.\-:[\]]+$/.test(host)) {
+    return false;
+  }
+
+  const clean = target
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.$/, "")
+    .toLowerCase();
+
+  if (!clean || clean.startsWith("-")) return false;
+  if (clean === "localhost" || clean.endsWith(".localhost")) return false;
+  if (
+    clean === "0.0.0.0" ||
+    clean === "::" ||
+    clean === "::1" ||
+    clean === "0:0:0:0:0:0:0:1" ||
+    clean === "0:0:0:0:0:0:0:0"
+  ) {
+    return false;
+  }
+  if (/^0\./.test(clean)) return false;
+  if (/^127\./.test(clean) || /^::ffff:127\./.test(clean)) return false;
+  if (/^169\.254\./.test(clean) || /^::ffff:169\.254\./.test(clean)) return false;
+
+  return true;
+}
+
 export function pingHost(host: string, timeoutMs = 1500): Promise<CheckResult> {
   return new Promise((resolve) => {
-    const cleanHost = host.trim().replace(/[^a-zA-Z0-9.\-:]/g, "");
-    if (!cleanHost) return resolve({ up: false, latencyMs: null });
+    const trimmed = host.trim();
+    if (!trimmed || trimmed.startsWith("-") || /[\s\x00-\x1f\x7f]/.test(trimmed)) {
+      return resolve({ up: false, latencyMs: null });
+    }
+    const cleanHost = trimmed.replace(/[^a-zA-Z0-9.\-:]/g, "");
+    if (!cleanHost || cleanHost.startsWith("-")) {
+      return resolve({ up: false, latencyMs: null });
+    }
 
     const isWin = process.platform === "win32";
+    const waitSec = Math.max(1, Math.ceil(timeoutMs / 1000));
     const args = isWin
       ? ["-n", "1", "-w", String(timeoutMs), cleanHost]
-      : ["-c", "1", "-W", String(Math.max(1, Math.ceil(timeoutMs / 1000))), cleanHost];
+      : ["-c", "1", "-W", String(waitSec), "--", cleanHost];
 
     const started = Date.now();
     execFile("ping", args, { timeout: timeoutMs + 1000 }, (err, stdout) => {
@@ -67,10 +114,15 @@ export async function httpCheck(host: string, port?: number | null, timeoutMs = 
       const proto = port === 443 ? "https" : "http";
       url = port && port !== 80 && port !== 443 ? `${proto}://${url}:${port}` : `${proto}://${url}`;
     }
-    const res = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(timeoutMs) });
+    const res = await fetch(url, {
+      method: "HEAD",
+      redirect: "manual",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const up = res.status >= 200 && res.status < 400;
     return {
-      up: res.status < 500,
-      latencyMs: Math.max(1, Date.now() - started),
+      up,
+      latencyMs: up ? Math.max(1, Date.now() - started) : null,
     };
   } catch {
     return { up: false, latencyMs: null };
@@ -143,15 +195,19 @@ export async function checkSingleAsset(assetId: number) {
   if (!asset) return null;
 
   const specs = (asset.specs || {}) as Record<string, string>;
-  const host = asset.monitorHost || specs.ipAddress;
+  const rawHost = asset.monitorHost || specs.ipAddress;
+  if (!rawHost) return null;
+  const host = rawHost.trim();
   if (!host) return null;
 
   const cfg = await getSettingJson<MonitorConfig>("monitor.config", DEFAULT_MONITOR_CONFIG);
-  const result = await checkHost({
-    host,
-    method: asset.monitorMethod,
-    port: asset.monitorPort,
-  });
+  const result: CheckResult = isSafeMonitorHost(host)
+    ? await checkHost({
+        host,
+        method: asset.monitorMethod,
+        port: asset.monitorPort,
+      })
+    : { up: false, latencyMs: null };
 
   const now = new Date();
   await prisma.monitorCheck.create({
@@ -289,19 +345,68 @@ export async function runMonitorCycle(): Promise<number> {
     select: { id: true },
   });
 
-  const concurrency = 10;
-  for (let i = 0; i < assets.length; i += concurrency) {
-    const batch = assets.slice(i, i + concurrency);
-    await Promise.allSettled(batch.map((a) => checkSingleAsset(a.id)));
-  }
+  if (assets.length === 0) return 0;
+
+  const concurrency = Math.min(20, assets.length);
+  let idx = 0;
+
+  const worker = async () => {
+    while (true) {
+      const current = idx++;
+      if (current >= assets.length) break;
+      try {
+        await checkSingleAsset(assets[current].id);
+      } catch (err) {
+        console.error(`[Monitor] Error revisando activo ${assets[current].id}:`, err);
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
 
   return assets.length;
 }
 
 export async function cleanupOldMonitorChecks(days = 30): Promise<number> {
   const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-  const res = await prisma.monitorCheck.deleteMany({
-    where: { checkedAt: { lt: cutoff } },
-  });
-  return res.count;
+  const batchLimit = 50_000;
+  let totalDeleted = 0;
+
+  for (let i = 0; i < 20; i++) {
+    const boundary = await prisma.monitorCheck.findFirst({
+      where: { checkedAt: { lt: cutoff } },
+      orderBy: { id: "asc" },
+      skip: batchLimit - 1,
+      select: { id: true },
+    });
+
+    if (!boundary) {
+      const res = await prisma.monitorCheck.deleteMany({
+        where: { checkedAt: { lt: cutoff } },
+      });
+      totalDeleted += res.count;
+      break;
+    }
+
+    const res = await prisma.monitorCheck.deleteMany({
+      where: {
+        checkedAt: { lt: cutoff },
+        id: { lte: boundary.id },
+      },
+    });
+    totalDeleted += res.count;
+    if (res.count === 0) break;
+  }
+
+  const retention90d = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+  await Promise.all([
+    prisma.notificationLog.deleteMany({
+      where: { createdAt: { lt: retention90d } },
+    }),
+    prisma.agentReport.deleteMany({
+      where: { createdAt: { lt: retention90d } },
+    }),
+  ]);
+
+  return totalDeleted;
 }

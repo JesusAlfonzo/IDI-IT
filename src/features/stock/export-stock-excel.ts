@@ -1,11 +1,11 @@
-import * as XLSX from "xlsx";
 import { toast } from "sonner";
 import type { StockItemRow, StockLocation } from "./types";
 
-export function exportStockExcel(
+export async function exportStockExcel(
   items: StockItemRow[],
   locations: StockLocation[]
 ) {
+  const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
   const invRows = items.map((it) => {
     const locCols: Record<string, number> = {};

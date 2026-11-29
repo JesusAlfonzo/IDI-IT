@@ -14,7 +14,7 @@ const envSchema = z.object({
       (v) => v.startsWith("postgresql://") || v.startsWith("postgres://"),
       "DATABASE_URL debe iniciar con postgresql:// o postgres://"
     ),
-  REDIS_URL: z.string().trim().default("redis://localhost:6379"),
+  REDIS_URL: z.string().trim().default("redis://localhost:6380"),
   JWT_SECRET: z.string().trim().default(DEFAULT_DEV_JWT_SECRET),
   APP_ENCRYPTION_KEY: z.string().trim().optional().default(""),
   APP_PUBLIC_URL: z.string().trim().default("http://localhost:3000"),

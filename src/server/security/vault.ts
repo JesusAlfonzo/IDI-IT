@@ -2,7 +2,7 @@ import "server-only";
 import bcrypt from "bcryptjs";
 import type { Role, VaultVisibility } from "@prisma/client";
 import { prisma } from "@server/db/prisma";
-import { redis } from "@server/db/redis";
+import { atomicRateLimitIncr, redis } from "@server/db/redis";
 import type { SessionPayload } from "@server/security/auth";
 
 export const VAULT_UNLOCK_TTL_SECONDS = 60 * 10; // 10 minutos
@@ -43,17 +43,32 @@ export async function lockVault(session: SessionPayload): Promise<void> {
   }
 }
 
-export async function unlockVault(
-  session: SessionPayload,
-  password: string
-): Promise<{
+export type VaultUnlockErrorCode =
+  | "FORBIDDEN"
+  | "RATE_LIMITED"
+  | "UNAUTHORIZED"
+  | "SERVICE_UNAVAILABLE";
+
+export interface UnlockVaultResult {
   ok: boolean;
+  status?: 401 | 403 | 429 | 503;
+  code?: VaultUnlockErrorCode;
   error?: string;
   expiresAt?: string;
   ttlSeconds?: number;
-}> {
+}
+
+export async function unlockVault(
+  session: SessionPayload,
+  password: string
+): Promise<UnlockVaultResult> {
   if (!canAccessVaultRole(session.role)) {
-    return { ok: false, error: "Tu rol no tiene acceso a la bóveda." };
+    return {
+      ok: false,
+      status: 403,
+      code: "FORBIDDEN",
+      error: "Tu rol no tiene acceso a la bóveda.",
+    };
   }
 
   const rateKey = `ratelimit:vault:${session.userId}`;
@@ -62,11 +77,18 @@ export async function unlockVault(
     if (attempts >= 5) {
       return {
         ok: false,
+        status: 429,
+        code: "RATE_LIMITED",
         error: "Demasiados intentos fallidos. Espera 15 minutos.",
       };
     }
   } catch {
-    // ignore
+    return {
+      ok: false,
+      status: 503,
+      code: "SERVICE_UNAVAILABLE",
+      error: "Servicio Redis no disponible para desbloquear la bóveda temporal.",
+    };
   }
 
   const user = await prisma.user.findUnique({
@@ -74,25 +96,44 @@ export async function unlockVault(
     select: { passwordHash: true, active: true },
   });
   if (!user || !user.active) {
-    return { ok: false, error: "Usuario inválido." };
+    return {
+      ok: false,
+      status: 401,
+      code: "UNAUTHORIZED",
+      error: "Usuario inválido.",
+    };
   }
 
   const valid = await bcrypt.compare(password, user.passwordHash);
   if (!valid) {
     try {
-      const c = await redis.incr(rateKey);
-      if (c === 1) await redis.expire(rateKey, 900);
+      await atomicRateLimitIncr(rateKey, 900);
     } catch {
-      // ignore
+      return {
+        ok: false,
+        status: 503,
+        code: "SERVICE_UNAVAILABLE",
+        error: "Servicio Redis no disponible para desbloquear la bóveda temporal.",
+      };
     }
-    return { ok: false, error: "Contraseña incorrecta." };
+    return {
+      ok: false,
+      status: 401,
+      code: "UNAUTHORIZED",
+      error: "Contraseña incorrecta.",
+    };
   }
 
   try {
     await redis.del(rateKey);
     await redis.set(unlockKey(session), "1", "EX", VAULT_UNLOCK_TTL_SECONDS);
   } catch {
-    return { ok: false, error: "Redis no está disponible para desbloquear la bóveda." };
+    return {
+      ok: false,
+      status: 503,
+      code: "SERVICE_UNAVAILABLE",
+      error: "Servicio Redis no disponible para desbloquear la bóveda temporal.",
+    };
   }
 
   return {

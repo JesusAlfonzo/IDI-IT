@@ -5,35 +5,35 @@ const globalForRedis = globalThis as unknown as {
   redis: Redis | undefined;
 };
 
-const redisUrl = process.env.REDIS_URL || "redis://localhost:6379";
+const redisUrl = process.env.REDIS_URL?.trim() || "redis://localhost:6380";
 
-export const redis =
-  globalForRedis.redis ??
-  new Redis(redisUrl, {
+function createRedisClient(): Redis {
+  const client = new Redis(redisUrl, {
     maxRetriesPerRequest: 1,
     connectTimeout: 1500,
     enableReadyCheck: true,
     lazyConnect: true,
     retryStrategy(times) {
-      if (times > 3) return null;
-      return Math.min(times * 250, 1000);
+      return Math.min(times * 500, 15_000);
     },
   });
 
-let lastRedisErrorLogAt = 0;
-redis.on("error", (err) => {
-  if (process.env.NODE_ENV !== "test") {
-    const now = Date.now();
-    if (now - lastRedisErrorLogAt > 30_000) {
-      lastRedisErrorLogAt = now;
-      console.warn("[Redis] No disponible temporalmente (usando fallback local):", err.message);
+  let lastRedisErrorLogAt = 0;
+  client.on("error", (err) => {
+    if (process.env.NODE_ENV !== "test") {
+      const now = Date.now();
+      if (now - lastRedisErrorLogAt > 30_000) {
+        lastRedisErrorLogAt = now;
+        console.warn("[Redis] No disponible temporalmente (usando fallback local):", err.message);
+      }
     }
-  }
-});
+  });
 
-if (process.env.NODE_ENV !== "production") {
-  globalForRedis.redis = redis;
+  return client;
 }
+
+export const redis = globalForRedis.redis ?? createRedisClient();
+globalForRedis.redis = redis;
 
 export const DASHBOARD_CACHE_KEY = "dashboard:summary";
 
@@ -89,13 +89,30 @@ export async function checkLoginRateLimit(identifier: string): Promise<{
   }
 }
 
+const ATOMIC_RATE_LIMIT_LUA =
+  "local c = redis.call('INCR', KEYS[1]); if c == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]); end; local t = redis.call('TTL', KEYS[1]); if t < 0 then redis.call('EXPIRE', KEYS[1], ARGV[1]); t = tonumber(ARGV[1]); end; return {c, t}";
+
+export async function atomicRateLimitIncr(
+  key: string,
+  ttlSeconds: number
+): Promise<{ count: number; ttl: number }> {
+  const res = (await redis.eval(
+    ATOMIC_RATE_LIMIT_LUA,
+    1,
+    key,
+    String(ttlSeconds)
+  )) as [number | string, number | string];
+
+  return {
+    count: Number(res[0]),
+    ttl: Number(res[1]),
+  };
+}
+
 export async function recordFailedLogin(identifier: string): Promise<void> {
   const key = `ratelimit:login:${identifier}`;
   try {
-    const count = await redis.incr(key);
-    if (count === 1) {
-      await redis.expire(key, 900);
-    }
+    await atomicRateLimitIncr(key, 900);
   } catch {
     // ignore
   }

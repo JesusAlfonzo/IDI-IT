@@ -7,7 +7,8 @@ export type RenewalKind =
   | "CONTRACT"
   | "CONTRACT_NOTICE"
   | "WARRANTY"
-  | "PASSWORD";
+  | "PASSWORD"
+  | "MANTENIMIENTO";
 
 export interface RenewalEvent {
   uid: string;
@@ -47,7 +48,23 @@ export async function collectRenewals(
   to: Date,
   now: Date = new Date()
 ): Promise<RenewalEvent[]> {
-  const [licenses, contracts, warranties, vaultRotations] = await Promise.all([
+  const maintHorizon = new Date(
+    Math.min(to.getTime(), now.getTime() + 30 * 24 * 60 * 60 * 1000)
+  );
+  const maintOverdueFloor = new Date(
+    Math.min(from.getTime(), now.getTime() - 30 * 24 * 60 * 60 * 1000)
+  );
+  const shouldQueryMaintenances = from <= maintHorizon;
+
+  const [
+    licenses,
+    contracts,
+    warranties,
+    vaultRotations,
+    scheduledMaintenances,
+    completedMaintenances,
+    openMaintenanceAssets,
+  ] = await Promise.all([
     prisma.license.findMany({
       where: { expiryDate: { gte: from, lte: to } },
       include: { supplier: { select: { name: true } } },
@@ -72,6 +89,40 @@ export async function collectRenewals(
         passwordChangedAt: true,
       },
     }),
+    shouldQueryMaintenances
+      ? prisma.maintenance.findMany({
+          where: {
+            status: "PROGRAMADO",
+            OR: [{ type: "PREVENTIVO" }, { recurrenceDays: { gt: 0 } }],
+            scheduledDate: { gte: maintOverdueFloor, lte: maintHorizon },
+            asset: { status: { not: "DADO_DE_BAJA" } },
+          },
+          include: {
+            asset: { select: { id: true, assetCode: true, name: true } },
+          },
+        })
+      : Promise.resolve([]),
+    shouldQueryMaintenances
+      ? prisma.maintenance.findMany({
+          where: {
+            status: "COMPLETADO",
+            OR: [{ type: "PREVENTIVO" }, { recurrenceDays: { gt: 0 } }],
+            nextDueDate: { not: null },
+            asset: { status: { not: "DADO_DE_BAJA" } },
+          },
+          orderBy: [{ completedDate: "desc" }, { id: "desc" }],
+          include: {
+            asset: { select: { id: true, assetCode: true, name: true } },
+          },
+        })
+      : Promise.resolve([]),
+    shouldQueryMaintenances
+      ? prisma.maintenance.findMany({
+          where: { status: { in: ["PROGRAMADO", "EN_PROCESO"] } },
+          select: { assetId: true },
+          distinct: ["assetId"],
+        })
+      : Promise.resolve([]),
   ]);
 
   const events: RenewalEvent[] = [];
@@ -157,6 +208,45 @@ export async function collectRenewals(
         cost: null,
         currency: null,
         urlPath: `/boveda`,
+      });
+    }
+  }
+
+  for (const m of scheduledMaintenances) {
+    events.push({
+      uid: `maint-${m.id}`,
+      kind: "MANTENIMIENTO",
+      title: `Mantenimiento preventivo: ${m.asset.assetCode} ${m.asset.name}`,
+      subtitle: m.recurrenceDays
+        ? `Cada ${m.recurrenceDays} días — ${m.description}`
+        : m.description,
+      date: m.scheduledDate.toISOString(),
+      daysLeft: daysBetweenFloor(now, m.scheduledDate),
+      cost: m.cost ? Number(m.cost) : null,
+      currency: m.currency,
+      autoRenew: Boolean(m.recurrenceDays && m.recurrenceDays > 0),
+      urlPath: `/mantenimientos?assetId=${m.assetId}`,
+    });
+  }
+
+  const openAssetIds = new Set(openMaintenanceAssets.map((row) => row.assetId));
+  const seenCompletedAsset = new Set<number>();
+  for (const m of completedMaintenances) {
+    if (seenCompletedAsset.has(m.assetId)) continue;
+    seenCompletedAsset.add(m.assetId);
+    if (openAssetIds.has(m.assetId) || !m.nextDueDate) continue;
+    if (m.nextDueDate >= maintOverdueFloor && m.nextDueDate <= maintHorizon) {
+      events.push({
+        uid: `maint-due-${m.id}`,
+        kind: "MANTENIMIENTO",
+        title: `Próximo preventivo: ${m.asset.assetCode} ${m.asset.name}`,
+        subtitle: m.description,
+        date: m.nextDueDate.toISOString(),
+        daysLeft: daysBetweenFloor(now, m.nextDueDate),
+        cost: null,
+        currency: null,
+        autoRenew: Boolean(m.recurrenceDays && m.recurrenceDays > 0),
+        urlPath: `/mantenimientos?assetId=${m.assetId}`,
       });
     }
   }

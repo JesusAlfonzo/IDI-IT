@@ -1,5 +1,5 @@
 import "server-only";
-import nodemailer from "nodemailer";
+import nodemailer, { type Transporter } from "nodemailer";
 import { prisma } from "@server/db/prisma";
 import { redis } from "@server/db/redis";
 import {
@@ -85,19 +85,35 @@ export async function sendTelegramDirect(
   }
 }
 
+export interface NotifyResult {
+  delivered: boolean;
+  skippedQuietHours?: boolean;
+}
+
+const memoryDedupe = new Map<string, number>();
+
+function createSmtpTransporter(smtpUser: string, smtpPass: string) {
+  return nodemailer.createTransport({
+    service: "gmail",
+    auth: { user: smtpUser, pass: smtpPass },
+    connectionTimeout: 8_000,
+    greetingTimeout: 8_000,
+    socketTimeout: 12_000,
+  });
+}
+
 export async function sendEmailDirect(
   smtpUser: string,
   smtpPass: string,
   to: string,
   subject: string,
   textBody: string,
-  linkUrl?: string | null
+  linkUrl?: string | null,
+  existingTransporter?: Transporter
 ): Promise<{ ok: boolean; error?: string }> {
   try {
-    const transporter = nodemailer.createTransport({
-      service: "gmail",
-      auth: { user: smtpUser, pass: smtpPass },
-    });
+    const transporter =
+      existingTransporter ?? createSmtpTransporter(smtpUser, smtpPass);
 
     const html = `
       <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#0f172a;">
@@ -129,7 +145,10 @@ export async function sendEmailDirect(
   }
 }
 
-export async function notify(event: NotifyEvent, payload: NotifyPayload): Promise<void> {
+export async function notify(
+  event: NotifyEvent,
+  payload: NotifyPayload
+): Promise<NotifyResult> {
   try {
     const [eventsCfg, quietCfg, botToken, smtpUser, smtpPass] = await Promise.all([
       getSettingJson<NotifyEventsConfig>("notify.events", DEFAULT_NOTIFY_EVENTS),
@@ -139,7 +158,7 @@ export async function notify(event: NotifyEvent, payload: NotifyPayload): Promis
       getSettingRaw("smtp.appPassword"),
     ]);
 
-    if (!eventsCfg[event]) return;
+    if (!eventsCfg[event]) return { delivered: false };
 
     const isCritical =
       Boolean(payload.critical) ||
@@ -148,22 +167,23 @@ export async function notify(event: NotifyEvent, payload: NotifyPayload): Promis
       event === "BACKUP_FAIL";
 
     if (!isCritical && isInQuietHours(new Date(), quietCfg)) {
-      return;
+      return { delivered: false, skippedQuietHours: true };
     }
 
-    // Anti-spam en Redis
+    // Verificar anti-spam en memoria y Redis antes de enviar
     if (payload.dedupeKey) {
+      const memExp = memoryDedupe.get(payload.dedupeKey);
+      if (memExp && memExp > Date.now()) {
+        return { delivered: false };
+      }
+      if (memExp) {
+        memoryDedupe.delete(payload.dedupeKey);
+      }
       try {
-        const set = await redis.set(
-          `notify:dedupe:${payload.dedupeKey}`,
-          "1",
-          "EX",
-          payload.dedupeSeconds ?? 300,
-          "NX"
-        );
-        if (!set) return;
+        const existing = await redis.get(`notify:dedupe:${payload.dedupeKey}`);
+        if (existing) return { delivered: false };
       } catch {
-        // continuar si Redis no responde
+        // Continuar con respaldo en memoria si Redis no responde
       }
     }
 
@@ -182,43 +202,77 @@ export async function notify(event: NotifyEvent, payload: NotifyPayload): Promis
     const linkUrl = buildPublicUrl(payload.urlPath);
     const shouldEmail = isCritical || Boolean(payload.forceEmail) || event === "DAILY_DIGEST";
 
-    for (const user of recipients) {
-      if (botToken && user.notifyTelegram && user.telegramChatId) {
-        const res = await sendTelegramDirect(botToken, user.telegramChatId, tgMessage);
-        await prisma.notificationLog.create({
-          data: {
-            channel: "TELEGRAM",
-            event,
-            recipient: user.telegramChatId,
-            message: `${payload.title} — ${payload.body}`.slice(0, 500),
-            success: res.ok,
-            error: res.error || null,
-          },
-        });
-      }
+    const smtpTransporter =
+      shouldEmail && smtpUser && smtpPass
+        ? createSmtpTransporter(smtpUser, smtpPass)
+        : null;
 
-      if (shouldEmail && smtpUser && smtpPass && user.notifyEmail && user.email) {
-        const res = await sendEmailDirect(
-          smtpUser,
-          smtpPass,
-          user.email,
-          payload.title,
-          payload.body,
-          linkUrl
-        );
-        await prisma.notificationLog.create({
-          data: {
-            channel: "EMAIL",
-            event,
-            recipient: user.email,
-            message: `${payload.title} — ${payload.body}`.slice(0, 500),
-            success: res.ok,
-            error: res.error || null,
-          },
-        });
+    let deliveredCount = 0;
+
+    try {
+      for (const user of recipients) {
+        if (botToken && user.notifyTelegram && user.telegramChatId) {
+          const res = await sendTelegramDirect(botToken, user.telegramChatId, tgMessage);
+          if (res.ok) deliveredCount++;
+          await prisma.notificationLog.create({
+            data: {
+              channel: "TELEGRAM",
+              event,
+              recipient: user.telegramChatId,
+              message: `${payload.title} — ${payload.body}`.slice(0, 500),
+              success: res.ok,
+              error: res.error || null,
+            },
+          });
+        }
+
+        if (smtpTransporter && smtpUser && smtpPass && user.notifyEmail && user.email) {
+          const res = await sendEmailDirect(
+            smtpUser,
+            smtpPass,
+            user.email,
+            payload.title,
+            payload.body,
+            linkUrl,
+            smtpTransporter
+          );
+          if (res.ok) deliveredCount++;
+          await prisma.notificationLog.create({
+            data: {
+              channel: "EMAIL",
+              event,
+              recipient: user.email,
+              message: `${payload.title} — ${payload.body}`.slice(0, 500),
+              success: res.ok,
+              error: res.error || null,
+            },
+          });
+        }
+      }
+    } finally {
+      smtpTransporter?.close();
+    }
+
+    // Registrar dedupe solo tras al menos una entrega exitosa
+    if (deliveredCount > 0 && payload.dedupeKey) {
+      const ttlSec = payload.dedupeSeconds ?? 300;
+      const nowMs = Date.now();
+      memoryDedupe.set(payload.dedupeKey, nowMs + ttlSec * 1000);
+      if (memoryDedupe.size > 1000) {
+        for (const [k, exp] of memoryDedupe) {
+          if (exp <= nowMs) memoryDedupe.delete(k);
+        }
+      }
+      try {
+        await redis.set(`notify:dedupe:${payload.dedupeKey}`, "1", "EX", ttlSec);
+      } catch {
+        // Respaldo en memoria activo cuando Redis falla
       }
     }
+
+    return { delivered: deliveredCount > 0 };
   } catch (err) {
     console.error("[Notify] Error enviando notificación:", err);
+    return { delivered: false };
   }
 }

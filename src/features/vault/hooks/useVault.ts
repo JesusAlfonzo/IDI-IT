@@ -71,7 +71,7 @@ export function useVault() {
   }, [loadData]);
 
   useEffect(() => {
-    fetch("/api/assets")
+    fetch("/api/assets?compact=1")
       .then((r) => (r.ok ? r.json() : { assets: [] }))
       .then((d) => setAssets(d.assets || []));
   }, []);
