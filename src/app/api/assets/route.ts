@@ -64,6 +64,38 @@ export const GET = withApiHandler({ name: "assets.get" }, async ({ req }) => {
     ];
   }
 
+  if (searchParams.get("compact") === "1") {
+    const assets = await prisma.asset.findMany({
+      where,
+      select: {
+        id: true,
+        assetCode: true,
+        name: true,
+        status: true,
+        category: true,
+        subcategory: true,
+        serialNumber: true,
+        assignedEmployeeId: true,
+        departmentId: true,
+        monitorEnabled: true,
+        monitorHost: true,
+        specs: true,
+      },
+      orderBy: { assetCode: "asc" },
+      ...(pag.enabled ? { skip: pag.skip, take: pag.pageSize } : {}),
+    });
+
+    if (pag.enabled) {
+      const total = await prisma.asset.count({ where });
+      return NextResponse.json({
+        assets,
+        pagination: buildPaginationMeta(total, pag.page, pag.pageSize),
+      });
+    }
+
+    return NextResponse.json({ assets });
+  }
+
   const include = {
     department: { select: { id: true, name: true } },
     assignedEmployee: { select: { id: true, fullName: true, position: true } },

@@ -12,18 +12,28 @@ export async function POST(
 
   const { id } = await context.params;
   const subnetId = Number(id);
-  if (Number.isNaN(subnetId)) {
+  if (Number.isNaN(subnetId) || subnetId <= 0) {
     return NextResponse.json({ error: "ID inválido" }, { status: 400 });
   }
 
+  const body = await req.json().catch(() => ({}));
+  const rawBlock = Number(body?.blockIndex ?? 0);
+  const blockIndex =
+    Number.isFinite(rawBlock) && rawBlock >= 0 ? Math.floor(rawBlock) : 0;
+
   try {
-    const res = await scanSubnet(subnetId);
+    const res = await scanSubnet(subnetId, blockIndex);
     await logAudit({
       session,
       action: "SUBNET_SCAN",
       entity: "Subnet",
       entityId: subnetId,
-      changes: { vivos: res.aliveCount, resumen: res.summary },
+      changes: {
+        bloque: res.blockIndex,
+        escaneadas: res.scannedIps,
+        vivos: res.aliveCount,
+        resumen: res.summary,
+      },
       req,
     });
     return NextResponse.json(res);

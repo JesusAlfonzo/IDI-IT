@@ -10,7 +10,7 @@ export const GET = withApiHandler({ name: "metrics.get" }, async ({ req }) => {
   const since = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
   const prevSince = new Date(since.getTime() - days * 24 * 60 * 60 * 1000);
 
-  const [ticketsPeriod, ticketsPrev, criticalAssets, checksPeriod] = await Promise.all([
+  const [ticketsPeriod, ticketsPrev, criticalAssets, checksGrouped] = await Promise.all([
     prisma.ticket.findMany({
       where: { createdAt: { gte: since } },
       include: {
@@ -28,12 +28,13 @@ export const GET = withApiHandler({ name: "metrics.get" }, async ({ req }) => {
       where: { monitorEnabled: true, isCritical: true },
       select: { id: true, assetCode: true, name: true, hostState: true },
     }),
-    prisma.monitorCheck.findMany({
+    prisma.monitorCheck.groupBy({
+      by: ["assetId", "up"],
       where: {
         checkedAt: { gte: since },
         asset: { isCritical: true },
       },
-      select: { assetId: true, up: true },
+      _count: { _all: true },
     }),
   ]);
 
@@ -133,11 +134,11 @@ export const GET = withApiHandler({ name: "metrics.get" }, async ({ req }) => {
     .slice(0, 5);
 
   const checkMap = new Map<number, { total: number; up: number }>();
-  for (const c of checksPeriod) {
-    const s = checkMap.get(c.assetId) || { total: 0, up: 0 };
-    s.total++;
-    if (c.up) s.up++;
-    checkMap.set(c.assetId, s);
+  for (const row of checksGrouped) {
+    const s = checkMap.get(row.assetId) || { total: 0, up: 0 };
+    s.total += row._count._all;
+    if (row.up) s.up += row._count._all;
+    checkMap.set(row.assetId, s);
   }
   const criticalUptime = criticalAssets.map((a) => {
     const s = checkMap.get(a.id);

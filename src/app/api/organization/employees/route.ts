@@ -24,9 +24,15 @@ export async function GET() {
         where: { releasedAt: null },
         include: { license: { select: { id: true, name: true } } },
       },
-      _count: { select: { assets: true, assignments: true } },
+      _count: {
+        select: {
+          assets: true,
+          assignments: true,
+          licenseSeats: { where: { releasedAt: null } },
+        },
+      },
     },
-    orderBy: { fullName: "asc" },
+    orderBy: [{ active: "desc" }, { fullName: "asc" }],
   });
 
   return NextResponse.json({ employees });

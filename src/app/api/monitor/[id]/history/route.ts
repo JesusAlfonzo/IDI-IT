@@ -12,12 +12,13 @@ export const GET = withApiHandler<{ params: Promise<{ id: string }> }>(
     const range = searchParams.get("range") === "7d" ? 7 * 24 : 24;
     const since = new Date(Date.now() - range * 60 * 60 * 1000);
 
-    const checks = await prisma.monitorCheck.findMany({
+    const recentChecks = await prisma.monitorCheck.findMany({
       where: { assetId, checkedAt: { gte: since } },
-      orderBy: { checkedAt: "asc" },
+      orderBy: { checkedAt: "desc" },
       take: 500,
       select: { up: true, latencyMs: true, checkedAt: true },
     });
+    const checks = recentChecks.reverse();
 
     const upCount = checks.filter((c) => c.up).length;
     const uptimePct =

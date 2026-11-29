@@ -34,6 +34,33 @@ export const POST = withApiHandler(
     });
 
     if (!res.ok) {
+      if (res.status === 503) {
+        return NextResponse.json(
+          {
+            error:
+              res.error ||
+              "Servicio Redis no disponible para desbloquear la bóveda temporal.",
+            code: "SERVICE_UNAVAILABLE",
+          },
+          { status: 503 }
+        );
+      }
+      if (res.status === 429) {
+        return NextResponse.json(
+          {
+            error: res.error || "Demasiados intentos fallidos. Espera 15 minutos.",
+            code: "RATE_LIMITED",
+          },
+          { status: 429 }
+        );
+      }
+      if (res.status === 403) {
+        throw new AppError(
+          res.error || "Tu rol no tiene acceso a la bóveda.",
+          403,
+          "FORBIDDEN"
+        );
+      }
       throw new AppError(res.error || "Contraseña incorrecta.", 401, "UNAUTHORIZED");
     }
 

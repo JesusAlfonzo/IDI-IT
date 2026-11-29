@@ -2,8 +2,10 @@ import { NextResponse } from "next/server";
 import { ensureAgentToken } from "@server/services/agent";
 import {
   buildAgentPowerShellScript,
+  buildLinuxAgentShellScript,
   buildOneClickInstallerBat,
   buildUninstallerBat,
+  sanitizeAgentServerUrl,
 } from "@server/services/agent-template";
 import { withApiHandler } from "@/server/http/api-handler";
 
@@ -12,12 +14,25 @@ export const GET = withApiHandler(
   async ({ req }) => {
     const { searchParams } = new URL(req.url);
     const type = searchParams.get("type") || "installer";
-    const serverUrl =
+    const os = searchParams.get("os")?.trim().toLowerCase() || "windows";
+    const rawServerUrl =
       searchParams.get("serverUrl")?.trim() ||
-      process.env.APP_PUBLIC_URL ||
+      process.env.APP_PUBLIC_URL?.trim() ||
       "http://localhost:3000";
 
-    if (type === "uninstaller") {
+    let serverUrl: string;
+    try {
+      serverUrl = sanitizeAgentServerUrl(rawServerUrl);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Parámetro serverUrl inválido.";
+      return NextResponse.json(
+        { error: message, code: "BAD_REQUEST" },
+        { status: 400 }
+      );
+    }
+
+    if (type === "uninstaller" && os !== "linux") {
       return new NextResponse(buildUninstallerBat(), {
         headers: {
           "Content-Type": "text/plain; charset=utf-8",
@@ -29,7 +44,17 @@ export const GET = withApiHandler(
 
     const { token } = await ensureAgentToken();
 
-    if (type === "script") {
+    if (os === "linux") {
+      return new NextResponse(buildLinuxAgentShellScript(serverUrl, token), {
+        headers: {
+          "Content-Type": "text/x-shellscript; charset=utf-8",
+          "Content-Disposition":
+            'attachment; filename="instalar-agente-idi-it-linux.sh"',
+        },
+      });
+    }
+
+    if (type === "script" || type === "ps1") {
       return new NextResponse(buildAgentPowerShellScript(serverUrl, token), {
         headers: {
           "Content-Type": "text/plain; charset=utf-8",

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@server/db/prisma";
-import { requireAuth } from "@server/security/auth";
+import { invalidateUserSessions, requireAuth } from "@server/security/auth";
 import { logAudit } from "@server/security/audit";
 
 const updateUserSchema = z.object({
@@ -54,6 +54,9 @@ export async function PATCH(
       where: { id: userId },
       select: { name: true, role: true, active: true, email: true },
     });
+    if (!before) {
+      return NextResponse.json({ error: "Usuario no encontrado." }, { status: 404 });
+    }
 
     const user = await prisma.user.update({
       where: { id: userId },
@@ -68,13 +71,20 @@ export async function PATCH(
       },
     });
 
+    const passwordChanged = Boolean(parsed.data.password);
+    const roleChanged = Boolean(parsed.data.role && parsed.data.role !== before.role);
+    const deactivated = parsed.data.active === false || !user.active;
+    if (passwordChanged || roleChanged || deactivated) {
+      await invalidateUserSessions(userId);
+    }
+
     await logAudit({
       session,
       action: "UPDATE",
       entity: "User",
       entityId: user.id,
       entityLabel: `${user.name} (${user.email})`,
-      before: before ? { ...before } : null,
+      before: { ...before },
       after: {
         name: user.name,
         role: user.role,
@@ -89,6 +99,63 @@ export async function PATCH(
     console.error("Update user error:", err);
     return NextResponse.json(
       { error: "No se pudo actualizar el usuario." },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { session, error } = await requireAuth(["ADMIN"]);
+  if (error) return error;
+
+  const { id } = await context.params;
+  const userId = Number(id);
+  if (Number.isNaN(userId)) {
+    return NextResponse.json({ error: "ID inválido" }, { status: 400 });
+  }
+
+  if (userId === session.userId) {
+    return NextResponse.json(
+      { error: "No puedes desactivar tu propia cuenta." },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const existing = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, name: true, email: true, role: true, active: true },
+    });
+    if (!existing) {
+      return NextResponse.json({ error: "Usuario no encontrado." }, { status: 404 });
+    }
+
+    await prisma.user.update({
+      where: { id: userId },
+      data: { active: false },
+    });
+
+    await invalidateUserSessions(userId);
+
+    await logAudit({
+      session,
+      action: "DELETE",
+      entity: "User",
+      entityId: existing.id,
+      entityLabel: `${existing.name} (${existing.email})`,
+      before: { active: existing.active },
+      after: { active: false },
+      req,
+    });
+
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error("Delete user error:", err);
+    return NextResponse.json(
+      { error: "No se pudo desactivar el usuario." },
       { status: 500 }
     );
   }

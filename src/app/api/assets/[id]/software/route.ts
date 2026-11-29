@@ -36,6 +36,14 @@ export async function POST(
       );
     }
 
+    const asset = await prisma.asset.findUnique({
+      where: { id: assetId },
+      select: { id: true },
+    });
+    if (!asset) {
+      return NextResponse.json({ error: "Equipo no encontrado" }, { status: 404 });
+    }
+
     const d = parsed.data;
     const software = await prisma.assetSoftware.create({
       data: {
@@ -55,7 +63,11 @@ export async function POST(
       entity: "AssetSoftware",
       entityId: software.id,
       entityLabel: `${software.name} (Equipo #${assetId})`,
-      after: { name: software.name, version: software.version, licenseKey: software.licenseKey },
+      after: {
+        name: software.name,
+        version: software.version,
+        licenseKey: software.licenseKey ? "••••••••" : null,
+      },
       req,
     });
 
@@ -68,27 +80,44 @@ export async function POST(
   }
 }
 
-export async function DELETE(req: NextRequest) {
+export async function DELETE(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
   const { session, error } = await requireAuth(["ADMIN", "TECH"]);
   if (error) return error;
 
+  const { id } = await context.params;
+  const assetId = Number(id);
+  if (!Number.isInteger(assetId) || assetId <= 0) {
+    return NextResponse.json({ error: "ID de equipo inválido" }, { status: 400 });
+  }
+
   const { searchParams } = new URL(req.url);
-  const softwareId = Number(searchParams.get("softwareId"));
-  if (Number.isNaN(softwareId)) {
+  const softwareIdRaw = searchParams.get("softwareId");
+  const softwareId = softwareIdRaw ? Number(softwareIdRaw) : NaN;
+  if (!Number.isInteger(softwareId) || softwareId <= 0) {
     return NextResponse.json({ error: "softwareId inválido" }, { status: 400 });
   }
 
-  const existing = await prisma.assetSoftware.findUnique({ where: { id: softwareId } });
-  await prisma.assetSoftware.delete({ where: { id: softwareId } });
-  if (existing) {
-    await logAudit({
-      session,
-      action: "DELETE",
-      entity: "AssetSoftware",
-      entityId: softwareId,
-      entityLabel: `${existing.name} (Equipo #${existing.assetId})`,
-      req,
-    });
+  const existing = await prisma.assetSoftware.findFirst({
+    where: { id: softwareId, assetId },
+  });
+  if (!existing) {
+    return NextResponse.json(
+      { error: "Software no encontrado en este equipo" },
+      { status: 404 }
+    );
   }
+
+  await prisma.assetSoftware.delete({ where: { id: existing.id } });
+  await logAudit({
+    session,
+    action: "DELETE",
+    entity: "AssetSoftware",
+    entityId: existing.id,
+    entityLabel: `${existing.name} (Equipo #${existing.assetId})`,
+    req,
+  });
   return NextResponse.json({ ok: true });
 }

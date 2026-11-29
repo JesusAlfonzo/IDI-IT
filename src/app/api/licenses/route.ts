@@ -11,6 +11,7 @@ import { invalidateCache, DASHBOARD_CACHE_KEY } from "@server/db/redis";
 const licenseSchema = z.object({
   name: z.string().trim().min(2, "Nombre de licencia requerido"),
   vendor: z.string().trim().optional().nullable(),
+  matchPattern: z.string().trim().max(500).optional().nullable(),
   supplierId: z.coerce.number().int().positive().optional().nullable(),
   licenseType: z
     .enum(["SUSCRIPCION", "PERPETUA", "OEM", "VOLUMEN", "GRATUITA"])
@@ -72,6 +73,7 @@ export async function POST(req: NextRequest) {
       data: {
         name: d.name,
         vendor: d.vendor || null,
+        matchPattern: d.matchPattern || null,
         supplierId: d.supplierId || null,
         licenseType: d.licenseType,
         seatsTotal: d.seatsTotal,

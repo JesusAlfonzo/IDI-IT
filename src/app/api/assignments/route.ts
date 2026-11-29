@@ -5,6 +5,7 @@ import { createWithSequentialCode } from "@server/db/sequences";
 import { requireAuth } from "@server/security/auth";
 import { logAudit } from "@server/security/audit";
 import { invalidateCache, DASHBOARD_CACHE_KEY } from "@server/db/redis";
+import { AppError } from "@/server/http/api-handler";
 
 const assignmentSchema = z.object({
   assetId: z.coerce.number().int().positive("Selecciona un equipo"),
@@ -70,20 +71,60 @@ export async function POST(req: NextRequest) {
     }
 
     const { assetId, employeeId, assignedDate, conditionNotes } = parsed.data;
-    const employee = await prisma.employee.findUnique({ where: { id: employeeId } });
+    const parsedAssignedDate = assignedDate ? new Date(assignedDate) : new Date();
+    if (Number.isNaN(parsedAssignedDate.getTime())) {
+      return NextResponse.json(
+        { error: "Fecha de asignación inválida." },
+        { status: 400 }
+      );
+    }
 
-    const [assignment] = await createWithSequentialCode({
+    const assignment = await createWithSequentialCode({
       lockName: "assignment:ACTA",
       generateCode: (offset) => generateActaNumber(offset),
       createRecord: (actaNumber) =>
-        prisma.$transaction([
-          prisma.assignment.create({
+        prisma.$transaction(async (tx) => {
+          const employee = await tx.employee.findUnique({
+            where: { id: employeeId },
+          });
+          if (!employee) {
+            throw new AppError("Empleado no encontrado.", 404, "NOT_FOUND");
+          }
+
+          const asset = await tx.asset.findUnique({
+            where: { id: assetId },
+            select: { id: true, status: true },
+          });
+          if (!asset) {
+            throw new AppError("Equipo no encontrado.", 404, "NOT_FOUND");
+          }
+          if (asset.status === "DADO_DE_BAJA") {
+            throw new AppError(
+              "No se puede asignar un equipo dado de baja.",
+              400,
+              "VALIDATION_ERROR"
+            );
+          }
+
+          const activeAssignment = await tx.assignment.findFirst({
+            where: { assetId, returnedDate: null },
+            select: { id: true },
+          });
+          if (activeAssignment) {
+            throw new AppError(
+              "Este equipo ya tiene un acta de asignación vigente. Registra su devolución antes de reasignarlo.",
+              409,
+              "CONFLICT"
+            );
+          }
+
+          const created = await tx.assignment.create({
             data: {
               actaNumber,
               assetId,
               employeeId,
               assignedByUserId: session.userId,
-              assignedDate: assignedDate ? new Date(assignedDate) : new Date(),
+              assignedDate: parsedAssignedDate,
               conditionNotes: conditionNotes || null,
             },
             include: {
@@ -91,16 +132,19 @@ export async function POST(req: NextRequest) {
               employee: { include: { department: true } },
               assignedBy: { select: { id: true, name: true } },
             },
-          }),
-          prisma.asset.update({
+          });
+
+          await tx.asset.update({
             where: { id: assetId },
             data: {
               assignedEmployeeId: employeeId,
-              departmentId: employee?.departmentId ?? undefined,
+              departmentId: employee.departmentId ?? undefined,
               status: "OPERATIVO",
             },
-          }),
-        ]),
+          });
+
+          return created;
+        }),
     });
 
     await logAudit({
@@ -116,6 +160,12 @@ export async function POST(req: NextRequest) {
     await invalidateCache(DASHBOARD_CACHE_KEY);
     return NextResponse.json({ assignment }, { status: 201 });
   } catch (err) {
+    if (err instanceof AppError) {
+      return NextResponse.json(
+        { error: err.message, code: err.code },
+        { status: err.status }
+      );
+    }
     console.error("Create assignment error:", err);
     return NextResponse.json(
       { error: "No se pudo registrar la asignación." },

@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
 import { buildAnnualCostSummary } from "@server/services/finance";
+import {
+  buildFleetLifecycleReport,
+  generateMonthlyExecutiveDigest,
+} from "@server/services/lifecycle";
 import { withApiHandler } from "@/server/http/api-handler";
 
 export const GET = withApiHandler(
@@ -17,9 +21,22 @@ export const GET = withApiHandler(
       buildAnnualCostSummary(year - 1),
     ]);
 
+    const lifecycle = await buildFleetLifecycleReport(
+      current.finance.exchangeRate
+    );
+
     return NextResponse.json({
       ...current,
       previousYearTotal: previous.byType.total,
+      lifecycle,
     });
+  }
+);
+
+export const POST = withApiHandler(
+  { name: "costs.digest", roles: ["ADMIN"] },
+  async ({ session }) => {
+    const report = await generateMonthlyExecutiveDigest(session.userId);
+    return NextResponse.json({ report }, { status: 201 });
   }
 );

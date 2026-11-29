@@ -13,7 +13,7 @@ const createUserSchema = z.object({
 });
 
 export async function GET() {
-  const { error } = await requireAuth(["ADMIN", "TECH", "VIEWER"]);
+  const { error } = await requireAuth(["ADMIN"]);
   if (error) return error;
 
   const users = await prisma.user.findMany({

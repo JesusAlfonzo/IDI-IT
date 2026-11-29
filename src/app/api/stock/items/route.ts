@@ -41,28 +41,48 @@ export const POST = withApiHandler(
     const d = await parseJsonBody(req, createStockItemSchema);
     const explicitSku = d.sku && d.sku.length > 0 ? d.sku.toUpperCase() : null;
 
-    const buildItem = (sku: string) =>
-      prisma.stockItem.create({
-        data: {
-          sku,
-          name: d.name,
-          category: d.category,
-          unit: d.unit || "unidad",
-          minStock: d.minStock,
-          compatibleWith: d.compatibleWith || null,
-          supplierId: d.supplierId || null,
-          unitCost: d.unitCost ?? null,
-          currency: d.currency,
-          notes: d.notes || null,
-        },
+    const createItemWithInitialStock = (sku: string) =>
+      prisma.$transaction(async (tx) => {
+        const created = await tx.stockItem.create({
+          data: {
+            sku,
+            name: d.name,
+            category: d.category,
+            unit: d.unit || "unidad",
+            minStock: d.minStock,
+            compatibleWith: d.compatibleWith || null,
+            supplierId: d.supplierId || null,
+            unitCost: d.unitCost ?? null,
+            currency: d.currency,
+            notes: d.notes || null,
+          },
+        });
+
+        if (d.initialQuantity && d.initialQuantity > 0 && d.initialLocationId) {
+          await registerMovement(
+            {
+              itemId: created.id,
+              type: "ENTRADA",
+              quantity: d.initialQuantity,
+              locationId: d.initialLocationId,
+              unitCost: d.unitCost ?? null,
+              currency: d.currency,
+              notes: "Inventario inicial",
+            },
+            session,
+            tx
+          );
+        }
+
+        return created;
       });
 
     const item = explicitSku
-      ? await buildItem(explicitSku)
+      ? await createItemWithInitialStock(explicitSku)
       : await createWithSequentialCode({
           lockName: `stock:${d.category}`,
           generateCode: (offset) => generateNextSku(d.category, offset),
-          createRecord: buildItem,
+          createRecord: createItemWithInitialStock,
         });
 
     await logAudit({
@@ -74,21 +94,6 @@ export const POST = withApiHandler(
       after: { sku: item.sku, name: item.name, minStock: item.minStock },
       req,
     });
-
-    if (d.initialQuantity && d.initialQuantity > 0 && d.initialLocationId) {
-      await registerMovement(
-        {
-          itemId: item.id,
-          type: "ENTRADA",
-          quantity: d.initialQuantity,
-          locationId: d.initialLocationId,
-          unitCost: d.unitCost ?? null,
-          currency: d.currency,
-          notes: "Inventario inicial",
-        },
-        session
-      );
-    }
 
     await invalidateCache(DASHBOARD_CACHE_KEY);
     return NextResponse.json({ item }, { status: 201 });

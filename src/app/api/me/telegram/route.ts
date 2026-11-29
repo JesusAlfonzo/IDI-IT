@@ -84,9 +84,12 @@ export async function POST(req: NextRequest) {
     }
 
     try {
-      const res = await fetch(`https://api.telegram.org/bot${botToken}/getUpdates`, {
-        signal: AbortSignal.timeout(10_000),
-      });
+      const res = await fetch(
+        `https://api.telegram.org/bot${botToken}/getUpdates?offset=-50&limit=50`,
+        {
+          signal: AbortSignal.timeout(10_000),
+        }
+      );
       const data = (await res.json()) as {
         ok?: boolean;
         result?: Array<{

@@ -38,37 +38,71 @@ export const POST = withApiHandler<{ params: Promise<{ id: string }> }>(
       );
     }
 
-    const lic = await prisma.license.findUnique({
-      where: { id: licenseId },
-      include: {
-        _count: { select: { seats: { where: { releasedAt: null } } } },
-      },
-    });
+    const { seat, licenseName } = await prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<{ id: number }[]>`
+        SELECT id FROM "licenses" WHERE id = ${licenseId} FOR UPDATE
+      `;
+      if (locked.length === 0) {
+        throw new AppError("Licencia no encontrada", 404, "NOT_FOUND");
+      }
 
-    if (!lic) {
-      throw new AppError("Licencia no encontrada", 404, "NOT_FOUND");
-    }
+      const lic = await tx.license.findUnique({
+        where: { id: licenseId },
+        include: {
+          _count: { select: { seats: { where: { releasedAt: null } } } },
+        },
+      });
 
-    if (lic._count.seats >= lic.seatsTotal && !allowOveruse) {
-      throw new AppError(
-        `No quedan puestos disponibles (${lic._count.seats}/${lic.seatsTotal}). Libera un puesto o amplía la licencia.`,
-        409,
-        "CONFLICT",
-        { extra: { overuseBlocked: true } }
-      );
-    }
+      if (!lic) {
+        throw new AppError("Licencia no encontrada", 404, "NOT_FOUND");
+      }
 
-    const seat = await prisma.licenseSeat.create({
-      data: {
-        licenseId,
-        assetId: assetId || null,
-        employeeId: employeeId || null,
-        notes: notes || null,
-      },
-      include: {
-        asset: { select: { id: true, assetCode: true, name: true } },
-        employee: { select: { id: true, fullName: true } },
-      },
+      const duplicateConditions: { assetId?: number; employeeId?: number }[] = [];
+      if (assetId) duplicateConditions.push({ assetId });
+      if (employeeId) duplicateConditions.push({ employeeId });
+
+      if (duplicateConditions.length > 0) {
+        const duplicateSeat = await tx.licenseSeat.findFirst({
+          where: {
+            licenseId,
+            releasedAt: null,
+            OR: duplicateConditions,
+          },
+          select: { id: true },
+        });
+
+        if (duplicateSeat) {
+          throw new AppError(
+            "Este equipo o empleado ya tiene un puesto activo asignado en esta licencia.",
+            409,
+            "CONFLICT"
+          );
+        }
+      }
+
+      if (lic._count.seats >= lic.seatsTotal && !allowOveruse) {
+        throw new AppError(
+          `No quedan puestos disponibles (${lic._count.seats}/${lic.seatsTotal}). Libera un puesto o amplía la licencia.`,
+          409,
+          "CONFLICT",
+          { extra: { overuseBlocked: true } }
+        );
+      }
+
+      const created = await tx.licenseSeat.create({
+        data: {
+          licenseId,
+          assetId: assetId || null,
+          employeeId: employeeId || null,
+          notes: notes || null,
+        },
+        include: {
+          asset: { select: { id: true, assetCode: true, name: true } },
+          employee: { select: { id: true, fullName: true } },
+        },
+      });
+
+      return { seat: created, licenseName: lic.name };
     });
 
     await logAudit({
@@ -76,7 +110,7 @@ export const POST = withApiHandler<{ params: Promise<{ id: string }> }>(
       action: "SEAT_ASSIGN",
       entity: "License",
       entityId: licenseId,
-      entityLabel: lic.name,
+      entityLabel: licenseName,
       changes: {
         equipo: seat.asset ? `${seat.asset.assetCode} ${seat.asset.name}` : null,
         empleado: seat.employee?.fullName || null,
@@ -95,8 +129,21 @@ export const PATCH = withApiHandler<{ params: Promise<{ id: string }> }>(
     const licenseId = requireIntParam(id, "ID de licencia");
     const { seatId } = await parseJsonBody(req, releaseSchema);
 
+    const existingSeat = await prisma.licenseSeat.findFirst({
+      where: { id: seatId, licenseId, releasedAt: null },
+      select: { id: true },
+    });
+
+    if (!existingSeat) {
+      throw new AppError(
+        "Puesto activo no encontrado en esta licencia",
+        404,
+        "NOT_FOUND"
+      );
+    }
+
     const seat = await prisma.licenseSeat.update({
-      where: { id: seatId },
+      where: { id: existingSeat.id },
       data: { releasedAt: new Date() },
       include: {
         license: { select: { name: true } },

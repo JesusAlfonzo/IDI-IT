@@ -34,28 +34,63 @@ export const GET = withApiHandler({ name: "monitor.get" }, async () => {
   });
 
   const ids = assets.map((a) => a.id);
-  const checks7d =
+  const [grouped24h, grouped7d] =
     ids.length > 0
-      ? await prisma.monitorCheck.findMany({
-          where: { assetId: { in: ids }, checkedAt: { gte: ago7d } },
-          select: { assetId: true, up: true, checkedAt: true },
-        })
-      : [];
+      ? await Promise.all([
+          prisma.monitorCheck.groupBy({
+            by: ["assetId", "up"],
+            where: { assetId: { in: ids }, checkedAt: { gte: ago24h } },
+            _count: { _all: true },
+          }),
+          prisma.monitorCheck.groupBy({
+            by: ["assetId", "up"],
+            where: { assetId: { in: ids }, checkedAt: { gte: ago7d } },
+            _count: { _all: true },
+            _avg: { latencyMs: true },
+          }),
+        ])
+      : [[], []];
 
   const statsMap = new Map<
     number,
-    { total24: number; up24: number; total7: number; up7: number }
+    {
+      total24: number;
+      up24: number;
+      total7: number;
+      up7: number;
+      avgLatencyMs: number | null;
+    }
   >();
 
-  for (const c of checks7d) {
-    const s = statsMap.get(c.assetId) || { total24: 0, up24: 0, total7: 0, up7: 0 };
-    s.total7++;
-    if (c.up) s.up7++;
-    if (c.checkedAt >= ago24h) {
-      s.total24++;
-      if (c.up) s.up24++;
+  for (const row of grouped7d) {
+    const s = statsMap.get(row.assetId) || {
+      total24: 0,
+      up24: 0,
+      total7: 0,
+      up7: 0,
+      avgLatencyMs: null,
+    };
+    s.total7 += row._count._all;
+    if (row.up) {
+      s.up7 += row._count._all;
+      if (row._avg.latencyMs != null) {
+        s.avgLatencyMs = Math.round(row._avg.latencyMs);
+      }
     }
-    statsMap.set(c.assetId, s);
+    statsMap.set(row.assetId, s);
+  }
+
+  for (const row of grouped24h) {
+    const s = statsMap.get(row.assetId) || {
+      total24: 0,
+      up24: 0,
+      total7: 0,
+      up7: 0,
+      avgLatencyMs: null,
+    };
+    s.total24 += row._count._all;
+    if (row.up) s.up24 += row._count._all;
+    statsMap.set(row.assetId, s);
   }
 
   const hosts = assets.map((a) => {
@@ -68,6 +103,7 @@ export const GET = withApiHandler({ name: "monitor.get" }, async () => {
         s && s.total24 > 0 ? Math.round((s.up24 / s.total24) * 1000) / 10 : null,
       uptime7d:
         s && s.total7 > 0 ? Math.round((s.up7 / s.total7) * 1000) / 10 : null,
+      avgLatencyMs: s?.avgLatencyMs ?? null,
     };
   });
 

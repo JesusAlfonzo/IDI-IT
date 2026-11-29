@@ -47,30 +47,76 @@ export const PATCH = withApiHandler<{ params: Promise<{ id: string }> }>(
       throw new AppError("Acta no encontrada", 404, "NOT_FOUND");
     }
 
+    if (existing.returnedDate) {
+      throw new AppError(
+        "Esta acta ya fue devuelta anteriormente.",
+        400,
+        "VALIDATION_ERROR"
+      );
+    }
+
     const returnedDate =
       typeof body.returnedDate === "string" && body.returnedDate.trim()
         ? parseOptionalDate(body.returnedDate, "Fecha de devolución") || new Date()
         : new Date();
 
-    const [assignment] = await prisma.$transaction([
-      prisma.assignment.update({
+    const assignment = await prisma.$transaction(async (tx) => {
+      const fresh = await tx.assignment.findUnique({
+        where: { id: assignmentId },
+      });
+      if (!fresh) {
+        throw new AppError("Acta no encontrada", 404, "NOT_FOUND");
+      }
+      if (fresh.returnedDate) {
+        throw new AppError(
+          "Esta acta ya fue devuelta anteriormente.",
+          400,
+          "VALIDATION_ERROR"
+        );
+      }
+
+      const updated = await tx.assignment.update({
         where: { id: assignmentId },
         data: {
           returnedDate,
           conditionNotes:
             typeof body.conditionNotes === "string"
               ? body.conditionNotes
-              : existing.conditionNotes,
+              : fresh.conditionNotes,
         },
-      }),
-      prisma.asset.update({
-        where: { id: existing.assetId },
-        data: {
-          assignedEmployeeId: null,
-          status: "EN_ALMACEN",
-        },
-      }),
-    ]);
+      });
+
+      const [asset, otherActive] = await Promise.all([
+        tx.asset.findUnique({
+          where: { id: fresh.assetId },
+          select: { id: true, assignedEmployeeId: true, status: true },
+        }),
+        tx.assignment.findFirst({
+          where: {
+            assetId: fresh.assetId,
+            returnedDate: null,
+            id: { not: assignmentId },
+          },
+          select: { id: true },
+        }),
+      ]);
+
+      if (
+        asset &&
+        !otherActive &&
+        asset.assignedEmployeeId === fresh.employeeId
+      ) {
+        await tx.asset.update({
+          where: { id: fresh.assetId },
+          data: {
+            assignedEmployeeId: null,
+            ...(asset.status !== "DADO_DE_BAJA" ? { status: "EN_ALMACEN" } : {}),
+          },
+        });
+      }
+
+      return updated;
+    });
 
     await logAudit({
       session,

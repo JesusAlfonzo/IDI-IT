@@ -110,65 +110,81 @@ export const PATCH = withApiHandler<{ params: Promise<{ id: string }> }>(
       data.resolution = d.resolution || null;
     }
 
-    const ticket = await prisma.ticket.update({
-      where: { id: ticketId },
-      data,
-    });
-
-    for (const ev of eventsToCreate) {
-      await prisma.ticketEvent.create({
-        data: {
-          ticketId: ticket.id,
-          userId: session.userId,
-          userName: session.name,
-          type: ev.type,
-          message: ev.message,
-        },
+    const ticket = await prisma.$transaction(async (tx) => {
+      const updated = await tx.ticket.update({
+        where: { id: ticketId },
+        data,
       });
-    }
 
-    if (d.stockUsed && d.stockUsed.length > 0) {
-      for (const su of d.stockUsed) {
-        try {
-          await registerMovement(
-            {
-              itemId: su.itemId,
-              locationId: su.locationId,
-              quantity: su.quantity,
-              type: "SALIDA",
-              ticketId: ticket.id,
-              assetId: ticket.assetId || null,
-              notes: `Usado en ticket ${ticket.ticketCode}`,
-            },
-            session
-          );
-        } catch (err) {
-          throw new AppError(
-            err instanceof Error
-              ? err.message
-              : "No se pudo descontar el repuesto del stock.",
-            400,
-            "VALIDATION_ERROR"
-          );
+      for (const ev of eventsToCreate) {
+        await tx.ticketEvent.create({
+          data: {
+            ticketId: updated.id,
+            userId: session.userId,
+            userName: session.name,
+            type: ev.type,
+            message: ev.message,
+          },
+        });
+      }
+
+      if (d.stockUsed && d.stockUsed.length > 0) {
+        for (const su of d.stockUsed) {
+          try {
+            await registerMovement(
+              {
+                itemId: su.itemId,
+                locationId: su.locationId,
+                quantity: su.quantity,
+                type: "SALIDA",
+                ticketId: updated.id,
+                assetId: updated.assetId || null,
+                notes: `Usado en ticket ${updated.ticketCode}`,
+              },
+              session,
+              tx
+            );
+          } catch (err) {
+            if (err instanceof AppError) throw err;
+            throw new AppError(
+              err instanceof Error
+                ? err.message
+                : "No se pudo descontar el repuesto del stock.",
+              400,
+              "VALIDATION_ERROR"
+            );
+          }
         }
       }
-    }
 
-    if (d.convertToMaintenance && ticket.assetId) {
-      await prisma.maintenance.create({
-        data: {
-          assetId: ticket.assetId,
-          technicianId: ticket.assignedToId || session.userId,
-          type: "CORRECTIVO",
-          status: "COMPLETADO",
-          scheduledDate: ticket.createdAt,
-          completedDate: now,
-          description: `[Ticket ${ticket.ticketCode}] ${ticket.title}. Solución: ${
-            ticket.resolution || ticket.description
-          }`,
-        },
-      });
-    }
+      if (d.convertToMaintenance && updated.assetId) {
+        const alreadyConverted = await tx.maintenance.findFirst({
+          where: {
+            assetId: updated.assetId,
+            description: { startsWith: `[Ticket ${updated.ticketCode}]` },
+          },
+          select: { id: true },
+        });
+
+        if (!alreadyConverted) {
+          await tx.maintenance.create({
+            data: {
+              assetId: updated.assetId,
+              technicianId: updated.assignedToId || session.userId,
+              type: "CORRECTIVO",
+              status: "COMPLETADO",
+              scheduledDate: updated.createdAt,
+              completedDate: now,
+              description: `[Ticket ${updated.ticketCode}] ${updated.title}. Solución: ${
+                updated.resolution || updated.description
+              }`,
+            },
+          });
+        }
+      }
+
+      return updated;
+    });
 
     await logAudit({
       session,

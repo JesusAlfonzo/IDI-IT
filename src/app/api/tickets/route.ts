@@ -28,7 +28,7 @@ export const GET = withApiHandler({ name: "tickets.get" }, async ({ req }) => {
   const { searchParams } = new URL(req.url);
   const status = searchParams.get("status") as TicketStatus | null;
   const priority = searchParams.get("priority") as TicketPriority | null;
-  const slaFilter = searchParams.get("sla");
+  const slaFilter = searchParams.get("sla") || searchParams.get("slaStatus");
   const sort = searchParams.get("sort");
   const pag = parseOptionalPagination(searchParams, 25, 100);
 
@@ -37,13 +37,62 @@ export const GET = withApiHandler({ name: "tickets.get" }, async ({ req }) => {
   if (priority && priority !== ("ALL" as unknown as TicketPriority))
     where.priority = priority;
 
+  const hasSlaFilter = Boolean(slaFilter) && slaFilter !== "ALL";
+  if (
+    hasSlaFilter &&
+    (slaFilter === "VENCIDO" ||
+      slaFilter === "EN_RIESGO" ||
+      slaFilter === "ATENCION")
+  ) {
+    if (!where.status) {
+      where.status = { in: ["ABIERTO", "EN_PROGRESO"] };
+    } else if (where.status === "RESUELTO" || where.status === "CERRADO") {
+      where.status = { in: [] };
+    }
+  }
+
+  const include = {
+    asset: { select: { id: true, assetCode: true, name: true, category: true } },
+    assignedTo: { select: { id: true, name: true } },
+  } satisfies Prisma.TicketInclude;
+
+  const orderBy: Prisma.TicketOrderByWithRelationInput[] =
+    sort === "urgent"
+      ? [
+          { status: "asc" },
+          { resolutionDueAt: { sort: "asc", nulls: "last" } },
+          { createdAt: "desc" },
+        ]
+      : [{ createdAt: "desc" }];
+
+  if (pag.enabled && !hasSlaFilter) {
+    const [tickets, total] = await Promise.all([
+      prisma.ticket.findMany({
+        where,
+        include,
+        orderBy,
+        skip: pag.skip,
+        take: pag.pageSize,
+      }),
+      prisma.ticket.count({ where }),
+    ]);
+
+    const now = new Date();
+    const enriched = tickets.map((t) => ({
+      ...t,
+      sla: evaluateTicketSla(t, now),
+    }));
+
+    return NextResponse.json({
+      tickets: enriched,
+      pagination: buildPaginationMeta(total, pag.page, pag.pageSize),
+    });
+  }
+
   const tickets = await prisma.ticket.findMany({
     where,
-    include: {
-      asset: { select: { id: true, assetCode: true, name: true, category: true } },
-      assignedTo: { select: { id: true, name: true } },
-    },
-    orderBy: { createdAt: "desc" },
+    include,
+    orderBy,
   });
 
   const now = new Date();

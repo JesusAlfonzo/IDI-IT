@@ -108,10 +108,15 @@ export async function POST(req: NextRequest) {
       },
     });
 
+    const isSecureCookie = Boolean(
+      process.env.APP_PUBLIC_URL?.startsWith("https://") ||
+        req.nextUrl.protocol === "https:"
+    );
+
     res.cookies.set(SESSION_COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: "lax",
-      secure: false, // Permite acceso HTTP en red local LAN
+      secure: isSecureCookie,
       path: "/",
       maxAge: 60 * 60 * 12,
     });

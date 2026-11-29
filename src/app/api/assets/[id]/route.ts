@@ -29,7 +29,7 @@ export const GET = withApiHandler<{ params: Promise<{ id: string }> }>(
           select: { id: true, assetCode: true, name: true, category: true },
         },
         agentReports: { orderBy: { createdAt: "desc" }, take: 10 },
-        software: { orderBy: { createdAt: "desc" } },
+        software: { orderBy: { createdAt: "desc" }, take: 300 },
         licenseSeats: {
           where: { releasedAt: null },
           include: {
@@ -73,10 +73,12 @@ export const GET = withApiHandler<{ params: Promise<{ id: string }> }>(
         maintenances: {
           include: { technician: { select: { id: true, name: true } } },
           orderBy: { scheduledDate: "desc" },
+          take: 100,
         },
         tickets: {
           include: { assignedTo: { select: { id: true, name: true } } },
           orderBy: { createdAt: "desc" },
+          take: 100,
         },
         assignments: {
           include: {
@@ -84,6 +86,7 @@ export const GET = withApiHandler<{ params: Promise<{ id: string }> }>(
             assignedBy: { select: { id: true, name: true } },
           },
           orderBy: { assignedDate: "desc" },
+          take: 100,
         },
       },
     });
@@ -92,7 +95,20 @@ export const GET = withApiHandler<{ params: Promise<{ id: string }> }>(
       throw new AppError("Equipo no encontrado", 404, "NOT_FOUND");
     }
 
-    return NextResponse.json({ asset });
+    const safeAsset = {
+      ...asset,
+      software: asset.software.map((sw) => ({
+        ...sw,
+        licenseKey:
+          session.role === "VIEWER"
+            ? sw.licenseKey
+              ? "••••••••"
+              : null
+            : sw.licenseKey,
+      })),
+    };
+
+    return NextResponse.json({ asset: safeAsset });
   }
 );
 

@@ -67,7 +67,23 @@ export async function POST(req: NextRequest) {
 
     let metricsSnapshot: Record<string, number> = {};
     if (d.includeMetrics) {
-      const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+      const nowDate = new Date();
+      const thirtyDaysAgo = new Date(nowDate.getTime() - 30 * 24 * 60 * 60 * 1000);
+      const parsedFrom = d.periodFrom ? new Date(d.periodFrom) : null;
+      const parsedTo = d.periodTo ? new Date(d.periodTo) : null;
+      if (
+        parsedTo &&
+        !Number.isNaN(parsedTo.getTime()) &&
+        d.periodTo &&
+        d.periodTo.length <= 10
+      ) {
+        parsedTo.setUTCHours(23, 59, 59, 999);
+      }
+      const from =
+        parsedFrom && !Number.isNaN(parsedFrom.getTime()) ? parsedFrom : thirtyDaysAgo;
+      const to =
+        parsedTo && !Number.isNaN(parsedTo.getTime()) ? parsedTo : nowDate;
+
       const [
         totalAssets,
         operationalAssets,
@@ -93,7 +109,7 @@ export async function POST(req: NextRequest) {
         prisma.ticket.findMany({
           where: {
             status: { in: ["RESUELTO", "CERRADO"] },
-            resolvedAt: { gte: thirtyDaysAgo },
+            resolvedAt: { gte: from, lte: to },
           },
           select: {
             createdAt: true,
@@ -102,12 +118,13 @@ export async function POST(req: NextRequest) {
             slaResolutionBreached: true,
           },
         }),
-        prisma.monitorCheck.findMany({
+        prisma.monitorCheck.groupBy({
+          by: ["up"],
           where: {
-            checkedAt: { gte: thirtyDaysAgo },
+            checkedAt: { gte: from, lte: to },
             asset: { isCritical: true },
           },
-          select: { up: true },
+          _count: { _all: true },
         }),
       ]);
 
@@ -136,14 +153,17 @@ export async function POST(req: NextRequest) {
             )
           : 0;
 
+      let totalCriticalChecks = 0;
+      let upCriticalChecks = 0;
+      for (const row of criticalChecks) {
+        totalCriticalChecks += row._count._all;
+        if (row.up) upCriticalChecks += row._count._all;
+      }
       const criticalUptimePct =
-        criticalChecks.length > 0
-          ? Math.round(
-              (criticalChecks.filter((c) => c.up).length / criticalChecks.length) * 1000
-            ) / 10
+        totalCriticalChecks > 0
+          ? Math.round((upCriticalChecks / totalCriticalChecks) * 1000) / 10
           : 100;
 
-      const nowDate = new Date();
       const in30d = new Date(nowDate.getTime() + 30 * 24 * 60 * 60 * 1000);
       const [renewals30, stockAll, costSummary] = await Promise.all([
         collectRenewals(nowDate, in30d, nowDate),

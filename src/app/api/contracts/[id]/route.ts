@@ -1,3 +1,5 @@
+import fs from "node:fs/promises";
+import path from "node:path";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@server/db/prisma";
@@ -132,18 +134,54 @@ export const PATCH = withApiHandler<{ params: Promise<{ id: string }> }>(
   }
 );
 
+const UPLOADS_DIR = path.resolve(process.cwd(), "uploads");
+
+function resolveUploadPath(storedPath: string): string | null {
+  if (!storedPath) return null;
+  const trimmed = storedPath.replace(/^[/\\]+/, "");
+  const withoutPrefix =
+    trimmed.startsWith("uploads/") || trimmed.startsWith("uploads\\")
+      ? trimmed.slice("uploads/".length)
+      : trimmed;
+  const resolved = path.isAbsolute(storedPath)
+    ? path.resolve(storedPath)
+    : path.resolve(UPLOADS_DIR, withoutPrefix);
+  if (resolved === UPLOADS_DIR || !resolved.startsWith(UPLOADS_DIR + path.sep)) {
+    return null;
+  }
+  return resolved;
+}
+
 export const DELETE = withApiHandler<{ params: Promise<{ id: string }> }>(
   { name: "contracts.id.delete", roles: ["ADMIN"] },
   async ({ req, context, session }) => {
     const { id } = await context.params;
     const contractId = requireIntParam(id, "ID de contrato");
 
-    const existing = await prisma.contract.findUnique({ where: { id: contractId } });
+    const existing = await prisma.contract.findUnique({
+      where: { id: contractId },
+      include: { attachments: { select: { storedPath: true } } },
+    });
     if (!existing) {
       throw new AppError("Contrato no encontrado", 404, "NOT_FOUND");
     }
 
     await prisma.contract.delete({ where: { id: contractId } });
+
+    await Promise.all(
+      existing.attachments.map(async (att) => {
+        const filePath = resolveUploadPath(att.storedPath);
+        if (!filePath) return;
+        try {
+          await fs.unlink(filePath);
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") {
+            console.warn("[Contracts] No se pudo eliminar adjunto:", filePath, err);
+          }
+        }
+      })
+    );
+
     await logAudit({
       session,
       action: "DELETE",

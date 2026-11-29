@@ -1,6 +1,9 @@
+import fs from "node:fs/promises";
+import path from "node:path";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@server/db/prisma";
+import { redis } from "@server/db/redis";
 import { logAudit } from "@server/security/audit";
 import {
   AppError,
@@ -45,6 +48,24 @@ export const GET = withApiHandler<{ params: Promise<{ id: string }> }>(
   }
 );
 
+const UPLOADS_DIR = path.resolve(process.cwd(), "uploads");
+
+function resolveUploadPath(storedPath: string): string | null {
+  if (!storedPath) return null;
+  const trimmed = storedPath.replace(/^[/\\]+/, "");
+  const withoutPrefix =
+    trimmed.startsWith("uploads/") || trimmed.startsWith("uploads\\")
+      ? trimmed.slice("uploads/".length)
+      : trimmed;
+  const resolved = path.isAbsolute(storedPath)
+    ? path.resolve(storedPath)
+    : path.resolve(UPLOADS_DIR, withoutPrefix);
+  if (resolved === UPLOADS_DIR || !resolved.startsWith(UPLOADS_DIR + path.sep)) {
+    return null;
+  }
+  return resolved;
+}
+
 export const PATCH = withApiHandler<{ params: Promise<{ id: string }> }>(
   { name: "kb.id.patch" },
   async ({ req, context, session }) => {
@@ -53,6 +74,35 @@ export const PATCH = withApiHandler<{ params: Promise<{ id: string }> }>(
     const parsed = await parseJsonBody(req, updateSchema);
 
     if (parsed.action === "helpful") {
+      const existing = await prisma.kbArticle.findUnique({
+        where: { id: articleId },
+      });
+      if (!existing) {
+        throw new AppError("Guía no encontrada", 404, "NOT_FOUND");
+      }
+
+      const actorKey =
+        session?.userId ??
+        req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+        "anon";
+      const dedupeKey = `kb:helpful:${articleId}:${actorKey}`;
+
+      let alreadyVoted = false;
+      try {
+        if (redis) {
+          const acquired = await redis.set(dedupeKey, "1", "EX", 86400, "NX");
+          if (!acquired) {
+            alreadyVoted = true;
+          }
+        }
+      } catch {
+        // Si Redis no está disponible temporalmente, continuar sin bloquear la petición
+      }
+
+      if (alreadyVoted) {
+        return NextResponse.json({ article: existing, deduplicated: true });
+      }
+
       const article = await prisma.kbArticle.update({
         where: { id: articleId },
         data: { helpfulCount: { increment: 1 } },
@@ -66,6 +116,14 @@ export const PATCH = withApiHandler<{ params: Promise<{ id: string }> }>(
         403,
         "FORBIDDEN"
       );
+    }
+
+    const existing = await prisma.kbArticle.findUnique({
+      where: { id: articleId },
+      select: { id: true },
+    });
+    if (!existing) {
+      throw new AppError("Guía no encontrada", 404, "NOT_FOUND");
     }
 
     const { action: _ignore, ...fields } = parsed;
@@ -94,12 +152,30 @@ export const DELETE = withApiHandler<{ params: Promise<{ id: string }> }>(
     const { id } = await context.params;
     const articleId = requireIntParam(id, "ID de artículo");
 
-    const existing = await prisma.kbArticle.findUnique({ where: { id: articleId } });
+    const existing = await prisma.kbArticle.findUnique({
+      where: { id: articleId },
+      include: { attachments: { select: { storedPath: true } } },
+    });
     if (!existing) {
       throw new AppError("Guía no encontrada", 404, "NOT_FOUND");
     }
 
     await prisma.kbArticle.delete({ where: { id: articleId } });
+
+    await Promise.all(
+      existing.attachments.map(async (att) => {
+        const filePath = resolveUploadPath(att.storedPath);
+        if (!filePath) return;
+        try {
+          await fs.unlink(filePath);
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") {
+            console.warn("[KB] No se pudo eliminar adjunto:", filePath, err);
+          }
+        }
+      })
+    );
+
     await logAudit({
       session,
       action: "DELETE",

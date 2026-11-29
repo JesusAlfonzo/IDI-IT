@@ -17,6 +17,7 @@ const updateSchema = z.object({
   action: z.enum(["renew"]).optional(),
   name: z.string().trim().min(2).optional(),
   vendor: z.string().trim().optional().nullable(),
+  matchPattern: z.string().trim().max(500).optional().nullable(),
   supplierId: z.coerce.number().int().positive().optional().nullable(),
   licenseType: z
     .enum(["SUSCRIPCION", "PERPETUA", "OEM", "VOLUMEN", "GRATUITA"])
@@ -31,6 +32,7 @@ const updateSchema = z.object({
   currency: z.enum(["USD", "Bs"]).optional(),
   billingCycle: z.enum(["MENSUAL", "TRIMESTRAL", "ANUAL", "UNICO"]).optional(),
   notes: z.string().trim().optional().nullable(),
+  allowOveruse: z.boolean().optional().default(false),
 });
 
 export const GET = withApiHandler<{ params: Promise<{ id: string }> }>(
@@ -45,12 +47,19 @@ export const GET = withApiHandler<{ params: Promise<{ id: string }> }>(
         supplier: {
           select: { id: true, name: true, supportPhone: true, supportEmail: true },
         },
+        _count: {
+          select: { seats: { where: { releasedAt: null } } },
+        },
         seats: {
           include: {
             asset: { select: { id: true, assetCode: true, name: true, category: true } },
             employee: { select: { id: true, fullName: true, position: true } },
           },
-          orderBy: [{ releasedAt: "asc" }, { assignedAt: "desc" }],
+          orderBy: [
+            { releasedAt: { sort: "asc", nulls: "first" } },
+            { assignedAt: "desc" },
+          ],
+          take: 200,
         },
       },
     });
@@ -59,9 +68,10 @@ export const GET = withApiHandler<{ params: Promise<{ id: string }> }>(
       throw new AppError("Licencia no encontrada", 404, "NOT_FOUND");
     }
 
-    const activeCount = lic.seats.filter((s) => !s.releasedAt).length;
+    const activeCount = lic._count.seats;
     const seatMeta = evaluateLicenseSeats(lic.seatsTotal, activeCount);
-    const { licenseKeyEnc, ...safe } = lic;
+    const { licenseKeyEnc, _count: _ignoredCount, ...safe } = lic;
+    void _ignoredCount;
 
     return NextResponse.json({
       license: { ...safe, hasKey: Boolean(licenseKeyEnc), ...seatMeta },
@@ -88,6 +98,7 @@ export const PATCH = withApiHandler<{ params: Promise<{ id: string }> }>(
     } else {
       if (d.name !== undefined) data.name = d.name;
       if (d.vendor !== undefined) data.vendor = d.vendor || null;
+      if (d.matchPattern !== undefined) data.matchPattern = d.matchPattern || null;
       if (d.supplierId !== undefined) data.supplierId = d.supplierId || null;
       if (d.licenseType !== undefined) data.licenseType = d.licenseType;
       if (d.seatsTotal !== undefined) data.seatsTotal = d.seatsTotal;
@@ -106,9 +117,25 @@ export const PATCH = withApiHandler<{ params: Promise<{ id: string }> }>(
       if (d.notes !== undefined) data.notes = d.notes || null;
     }
 
-    const updated = await prisma.license.update({
-      where: { id: licenseId },
-      data,
+    const updated = await prisma.$transaction(async (tx) => {
+      if (d.action !== "renew" && d.seatsTotal !== undefined && !d.allowOveruse) {
+        await tx.$queryRaw`SELECT id FROM "licenses" WHERE id = ${licenseId} FOR UPDATE`;
+        const activeSeatsCount = await tx.licenseSeat.count({
+          where: { licenseId, releasedAt: null },
+        });
+        if (d.seatsTotal < activeSeatsCount) {
+          throw new AppError(
+            `No se puede reducir el total de puestos a ${d.seatsTotal} porque hay ${activeSeatsCount} puesto(s) activo(s) asignado(s).`,
+            400,
+            "VALIDATION_ERROR"
+          );
+        }
+      }
+
+      return tx.license.update({
+        where: { id: licenseId },
+        data,
+      });
     });
 
     const { licenseKeyEnc, ...safe } = updated;

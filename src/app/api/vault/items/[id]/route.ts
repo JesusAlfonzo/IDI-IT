@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@server/db/prisma";
 import { logAudit } from "@server/security/audit";
 import { encryptSecret } from "@server/security/crypto";
-import { canAccessVaultItem } from "@server/security/vault";
+import { canAccessVaultItem, isVaultUnlocked } from "@server/security/vault";
 import { updateVaultItemSchema } from "@/shared/schemas/vault";
 import {
   AppError,
@@ -11,9 +11,19 @@ import {
   withApiHandler,
 } from "@/server/http/api-handler";
 
+const VAULT_LOCKED_MESSAGE =
+  "La bóveda está bloqueada. Desbloquéala primero para modificar o eliminar credenciales.";
+
 export const PATCH = withApiHandler<{ params: Promise<{ id: string }> }>(
   { name: "vault.items.patch", roles: ["ADMIN", "TECH"] },
   async ({ req, context, session }) => {
+    if (!(await isVaultUnlocked(session))) {
+      return NextResponse.json(
+        { error: VAULT_LOCKED_MESSAGE, code: "FORBIDDEN" },
+        { status: 403 }
+      );
+    }
+
     const { id } = await context.params;
     const itemId = requireIntParam(id, "ID de credencial");
 
@@ -71,6 +81,13 @@ export const PATCH = withApiHandler<{ params: Promise<{ id: string }> }>(
 export const DELETE = withApiHandler<{ params: Promise<{ id: string }> }>(
   { name: "vault.items.delete", roles: ["ADMIN"] },
   async ({ req, context, session }) => {
+    if (!(await isVaultUnlocked(session))) {
+      return NextResponse.json(
+        { error: VAULT_LOCKED_MESSAGE, code: "FORBIDDEN" },
+        { status: 403 }
+      );
+    }
+
     const { id } = await context.params;
     const itemId = requireIntParam(id, "ID de credencial");
 

@@ -28,9 +28,10 @@ export const GET = withApiHandler(
     const action = searchParams.get("action");
     const from = searchParams.get("from");
     const to = searchParams.get("to");
+    const maxPageSize = searchParams.get("export") === "1" ? 5000 : 200;
     const page = Math.max(1, Number(searchParams.get("page") || 1) || 1);
     const pageSize = Math.min(
-      200,
+      maxPageSize,
       Math.max(10, Number(searchParams.get("pageSize") || 50) || 50)
     );
 
