@@ -6,6 +6,15 @@ const DEFAULT_DEV_JWT_SECRET =
 
 function getEdgeJwtSecret(): Uint8Array {
   const secret = process.env.JWT_SECRET?.trim() || DEFAULT_DEV_JWT_SECRET;
+  if (
+    process.env.NODE_ENV === "production" &&
+    secret === DEFAULT_DEV_JWT_SECRET &&
+    process.env.ALLOW_DEFAULT_JWT !== "1"
+  ) {
+    throw new Error(
+      "JWT_SECRET inseguro en producción. Define una clave aleatoria en .env antes de iniciar."
+    );
+  }
   return new TextEncoder().encode(secret);
 }
 
@@ -97,10 +106,19 @@ export async function middleware(req: NextRequest) {
   const secret = getEdgeJwtSecret();
 
   if (pathname === "/login") {
+    if (req.nextUrl.searchParams.get("expired") === "1") {
+      const res = NextResponse.next();
+      res.cookies.delete(SESSION_COOKIE_NAME);
+      return applySecurityHeaders(res);
+    }
     if (token && (await verifyHs256JwtEdge(token, secret))) {
       return applySecurityHeaders(NextResponse.redirect(new URL("/", req.url)));
     }
-    return applySecurityHeaders(NextResponse.next());
+    const res = NextResponse.next();
+    if (token) {
+      res.cookies.delete(SESSION_COOKIE_NAME);
+    }
+    return applySecurityHeaders(res);
   }
 
   if (!token) {
