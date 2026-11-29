@@ -53,7 +53,12 @@ export default function MonitoreoPage() {
 
   useEffect(() => {
     loadHosts();
-    const id = setInterval(loadHosts, 30_000);
+    const id = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
+      void loadHosts();
+    }, 30_000);
     return () => clearInterval(id);
   }, [loadHosts]);
 

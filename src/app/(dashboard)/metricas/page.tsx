@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
-import * as XLSX from "xlsx";
 import { toast } from "sonner";
 import {
   BarChart3,
@@ -115,8 +114,9 @@ export default function MetricasPage() {
     load();
   }, [load]);
 
-  function exportExcel() {
+  async function exportExcel() {
     if (!data) return;
+    const XLSX = await import("xlsx");
     const wb = XLSX.utils.book_new();
     const resumen = [
       { Indicador: "Período (días)", Valor: data.days },

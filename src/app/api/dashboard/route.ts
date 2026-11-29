@@ -7,15 +7,25 @@ import { collectRenewals } from "@server/jobs/renewals";
 import { totalQuantity } from "@server/services/stock";
 import { buildAnnualCostSummary } from "@server/services/finance";
 
-export async function GET() {
-  const { error } = await requireAuth();
-  if (error) return error;
+let inflightDashboard: Promise<Record<string, unknown>> | null = null;
 
-  const cached = await getCachedJson<Record<string, unknown>>(DASHBOARD_CACHE_KEY);
-  if (cached) {
-    return NextResponse.json({ ...cached, cached: true });
-  }
+function shapeForRole(
+  payload: Record<string, unknown>,
+  role: string
+): Record<string, unknown> {
+  if (role !== "TECH") return payload;
+  const kpis = (payload.kpis as Record<string, unknown> | undefined) ?? {};
+  return {
+    ...payload,
+    kpis: {
+      ...kpis,
+      annualCombinedUsd: 0,
+      annualLocalBs: 0,
+    },
+  };
+}
 
+async function computeDashboardPayload(): Promise<Record<string, unknown>> {
   const now = new Date();
   const in15Days = new Date(now.getTime() + 15 * 24 * 60 * 60 * 1000);
   const in30Days = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
@@ -226,5 +236,30 @@ export async function GET() {
   };
 
   await setCachedJson(DASHBOARD_CACHE_KEY, payload, 30);
-  return NextResponse.json({ ...payload, cached: false });
+  return payload;
+}
+
+export async function GET() {
+  const { session, error } = await requireAuth();
+  if (error) return error;
+
+  const cached = await getCachedJson<Record<string, unknown>>(DASHBOARD_CACHE_KEY);
+  if (cached) {
+    return NextResponse.json({
+      ...shapeForRole(cached, session.role),
+      cached: true,
+    });
+  }
+
+  if (!inflightDashboard) {
+    inflightDashboard = computeDashboardPayload().finally(() => {
+      inflightDashboard = null;
+    });
+  }
+
+  const payload = await inflightDashboard;
+  return NextResponse.json({
+    ...shapeForRole(payload, session.role),
+    cached: false,
+  });
 }

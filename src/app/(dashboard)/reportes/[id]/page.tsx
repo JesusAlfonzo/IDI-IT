@@ -29,7 +29,7 @@ interface ReportDetail {
   summary: string;
   bodyContent: string;
   recommendations: string | null;
-  metricsSnapshot: Record<string, number>;
+  metricsSnapshot: Record<string, unknown>;
   createdAt: string;
   author: { name: string; email: string } | null;
 }
@@ -62,7 +62,9 @@ export default function ReportDetailPage() {
     );
 
   const m = report.metricsSnapshot || {};
-  const hasMetrics = m.totalAssets !== undefined;
+  const hasMetrics = typeof m.totalAssets === "number";
+  const isPazYSalvo =
+    report.reportCode.startsWith("PZS-") || m.kind === "PAZ_Y_SALVO";
 
   const shareText =
     `*${report.reportCode} - ${report.title}*\n` +
@@ -70,7 +72,7 @@ export default function ReportDetailPage() {
     `Fecha: ${formatDateES(report.createdAt)}\n\n` +
     `*Resumen Ejecutivo:*\n${report.summary}\n` +
     (hasMetrics
-      ? `\n📊 *Indicadores TI:*\n• Total Equipos: ${m.totalAssets} (${m.operationalAssets || 0} operativos)\n• Tickets abiertos: ${m.openTickets || 0}\n• Mantenimientos pendientes: ${m.pendingMaintenances || 0}\n`
+      ? `\n📊 *Indicadores TI:*\n• Total Equipos: ${Number(m.totalAssets)} (${Number(m.operationalAssets || 0)} operativos)\n• Tickets abiertos: ${Number(m.openTickets || 0)}\n• Mantenimientos pendientes: ${Number(m.pendingMaintenances || 0)}\n`
       : "") +
     (report.recommendations
       ? `\n*Recomendaciones:*\n${report.recommendations}\n`
@@ -192,27 +194,56 @@ export default function ReportDetailPage() {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="p-3.5 rounded-xl border border-zinc-200 text-center">
                 <p className="text-2xl font-bold tabular-nums text-zinc-900">
-                  {m.totalAssets}
+                  {Number(m.totalAssets)}
                 </p>
                 <p className="text-xs text-zinc-500">Total Equipos</p>
               </div>
               <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/50 text-center">
                 <p className="text-2xl font-bold tabular-nums text-emerald-700">
-                  {m.operationalAssets || 0}
+                  {Number(m.operationalAssets || 0)}
                 </p>
                 <p className="text-xs text-zinc-600">Operativos</p>
               </div>
               <div className="p-3.5 rounded-xl border border-rose-200 bg-rose-50/50 text-center">
                 <p className="text-2xl font-bold tabular-nums text-rose-700">
-                  {m.openTickets || 0}
+                  {Number(m.openTickets || 0)}
                 </p>
                 <p className="text-xs text-zinc-600">Tickets Abiertos</p>
               </div>
               <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/50 text-center">
                 <p className="text-2xl font-bold tabular-nums text-amber-700">
-                  {m.pendingMaintenances || 0}
+                  {Number(m.pendingMaintenances || 0)}
                 </p>
                 <p className="text-xs text-zinc-600">Mant. Pendientes</p>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Paz y Salvo Summary Snapshot */}
+        {isPazYSalvo && (
+          <section className="space-y-3">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-700">
+              Resumen de solvencia tecnológica
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/50 text-center">
+                <p className="text-2xl font-bold tabular-nums text-emerald-700">
+                  {Number(m.returnedAssetsCount ?? 0)}
+                </p>
+                <p className="text-xs text-zinc-600">Equipos devueltos a TI</p>
+              </div>
+              <div className="p-3.5 rounded-xl border border-zinc-200 text-center">
+                <p className="text-2xl font-bold tabular-nums text-zinc-900">
+                  {Number(m.releasedSeatsCount ?? 0)}
+                </p>
+                <p className="text-xs text-zinc-500">Licencias liberadas</p>
+              </div>
+              <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/50 text-center">
+                <p className="text-2xl font-bold tabular-nums text-amber-700">
+                  {Number(m.flaggedVaultCount ?? 0)}
+                </p>
+                <p className="text-xs text-zinc-600">Credenciales por rotar</p>
               </div>
             </div>
           </section>
@@ -251,20 +282,58 @@ export default function ReportDetailPage() {
         )}
 
         {/* Signatures */}
-        <footer className="pt-10 grid grid-cols-2 gap-10 text-center text-xs text-zinc-600">
-          <div>
-            <div className="border-t border-zinc-400 pt-2 font-semibold text-zinc-800">
-              {report.author?.name || "Responsable de TI"}
+        {isPazYSalvo ? (
+          <footer className="pt-14 space-y-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-10 text-center text-xs text-zinc-600">
+              <div className="pt-8">
+                <div className="border-t-2 border-zinc-800 pt-2.5 font-bold text-zinc-900">
+                  {typeof m.employeeName === "string" && m.employeeName
+                    ? m.employeeName
+                    : "Colaborador Saliente"}
+                </div>
+                <p className="font-semibold text-zinc-700 mt-0.5">
+                  Entregué conforme — Empleado Saliente
+                </p>
+                <p className="text-[11px] text-zinc-500 mt-0.5">
+                  {typeof m.employeePosition === "string" && m.employeePosition
+                    ? `${m.employeePosition} · `
+                    : ""}
+                  C.I. / Firma y Fecha
+                </p>
+              </div>
+              <div className="pt-8">
+                <div className="border-t-2 border-zinc-800 pt-2.5 font-bold text-zinc-900">
+                  {report.author?.name || "Responsable de TI"}
+                </div>
+                <p className="font-semibold text-zinc-700 mt-0.5">
+                  Recibí conforme y certifico Paz y Salvo — Departamento de TI
+                </p>
+                <p className="text-[11px] text-zinc-500 mt-0.5">
+                  Firma, Sello TI y Fecha de Certificación
+                </p>
+              </div>
             </div>
-            <p>Departamento de Tecnología</p>
-          </div>
-          <div>
-            <div className="border-t border-zinc-400 pt-2 font-semibold text-zinc-800">
-              {report.recipient}
+            <p className="text-[10px] text-center text-zinc-500 border-t border-zinc-200 pt-3">
+              Documento oficial de solvencia tecnológica ({report.reportCode}) válido para trámites ante{" "}
+              {report.recipient}.
+            </p>
+          </footer>
+        ) : (
+          <footer className="pt-10 grid grid-cols-2 gap-10 text-center text-xs text-zinc-600">
+            <div>
+              <div className="border-t border-zinc-400 pt-2 font-semibold text-zinc-800">
+                {report.author?.name || "Responsable de TI"}
+              </div>
+              <p>Departamento de Tecnología</p>
             </div>
-            <p>Recibido / Revisado</p>
-          </div>
-        </footer>
+            <div>
+              <div className="border-t border-zinc-400 pt-2 font-semibold text-zinc-800">
+                {report.recipient}
+              </div>
+              <p>Recibido / Revisado</p>
+            </div>
+          </footer>
+        )}
         </article>
       </div>
     </div>

@@ -3,7 +3,6 @@
 import React, { useEffect, useState, useCallback, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import * as XLSX from "xlsx";
 import { toast } from "sonner";
 import {
   Plus,
@@ -149,7 +148,7 @@ function ReportesContent() {
   async function downloadInventoryExcel() {
     const res = await fetch("/api/assets");
     if (!res.ok) return;
-    const { assets } = await res.json();
+    const [XLSX, { assets }] = await Promise.all([import("xlsx"), res.json()]);
     const rows = (assets || []).map((a: Record<string, unknown>) => ({
       Código: a.assetCode,
       Nombre: a.name,
@@ -175,7 +174,10 @@ function ReportesContent() {
   async function downloadMaintExcel() {
     const res = await fetch("/api/maintenances");
     if (!res.ok) return;
-    const { maintenances } = await res.json();
+    const [XLSX, { maintenances }] = await Promise.all([
+      import("xlsx"),
+      res.json(),
+    ]);
     const rows = (maintenances || []).map((m: Record<string, unknown>) => {
       const asset = m.asset as { assetCode: string; name: string } | undefined;
       return {

@@ -25,7 +25,8 @@ interface RenewalEvent {
     | "CONTRACT"
     | "CONTRACT_NOTICE"
     | "WARRANTY"
-    | "PASSWORD";
+    | "PASSWORD"
+    | "MANTENIMIENTO";
   title: string;
   subtitle?: string;
   date: string;
@@ -60,6 +61,11 @@ const KIND_STYLE: Record<string, { badge: string; label: string }> = {
     badge:
       "border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-400",
     label: "Clave",
+  },
+  MANTENIMIENTO: {
+    badge:
+      "border-indigo-500/25 bg-indigo-500/10 text-indigo-700 dark:text-indigo-400",
+    label: "Preventivo",
   },
 };
 

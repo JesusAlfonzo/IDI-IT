@@ -5,20 +5,25 @@ import { toast } from "sonner";
 import { Network, Link2 } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { IpamGridView } from "@/features/network/components/IpamGridView";
+import {
+  IpamGridView,
+  type EnrichedIpCell,
+  type EnrichedSubnetSummary,
+  type PaginationBlocks,
+} from "@/features/network/components/IpamGridView";
 import { NetworkTopologyView } from "@/features/network/components/NetworkTopologyView";
 import { SubnetCreateDialog } from "@/features/network/components/SubnetCreateDialog";
-import type {
-  IpCell,
-  SubnetSummary,
-  TopoNode,
-} from "@/features/network/types";
+import type { TopoNode } from "@/features/network/types";
 
 export default function RedIpamPage() {
   const [tab, setTab] = useState("ipam");
-  const [subnets, setSubnets] = useState<SubnetSummary[]>([]);
+  const [subnets, setSubnets] = useState<EnrichedSubnetSummary[]>([]);
   const [activeSubnetId, setActiveSubnetId] = useState<number | null>(null);
-  const [cells, setCells] = useState<IpCell[]>([]);
+  const [blockIndex, setBlockIndex] = useState(0);
+  const [paginationBlocks, setPaginationBlocks] = useState<
+    PaginationBlocks | undefined
+  >(undefined);
+  const [cells, setCells] = useState<EnrichedIpCell[]>([]);
   const [scanning, setScanning] = useState(false);
   const [showNewSubnet, setShowNewSubnet] = useState(false);
   const [nodes, setNodes] = useState<TopoNode[]>([]);
@@ -34,11 +39,12 @@ export default function RedIpamPage() {
     }
   }, [activeSubnetId]);
 
-  const loadGrid = useCallback(async (id: number) => {
-    const res = await fetch(`/api/ipam/subnets/${id}`);
+  const loadGrid = useCallback(async (id: number, block = 0) => {
+    const res = await fetch(`/api/ipam/subnets/${id}?block=${block}`);
     if (res.ok) {
       const d = await res.json();
       setCells(d.cells || []);
+      setPaginationBlocks(d.paginationBlocks);
     }
   }, []);
 
@@ -53,20 +59,27 @@ export default function RedIpamPage() {
   }, [loadSubnets, loadTopology]);
 
   useEffect(() => {
-    if (activeSubnetId) loadGrid(activeSubnetId);
-  }, [activeSubnetId, loadGrid]);
+    if (activeSubnetId) loadGrid(activeSubnetId, blockIndex);
+  }, [activeSubnetId, blockIndex, loadGrid]);
+
+  function handleSelectSubnet(id: number) {
+    setActiveSubnetId(id);
+    setBlockIndex(0);
+  }
 
   async function handleScanNow() {
     if (!activeSubnetId) return;
     setScanning(true);
     const res = await fetch(`/api/ipam/subnets/${activeSubnetId}/scan`, {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ blockIndex }),
     });
     setScanning(false);
     if (res.ok) {
       toast.success("Escaneo de subred completado");
       await loadSubnets();
-      await loadGrid(activeSubnetId);
+      await loadGrid(activeSubnetId, blockIndex);
     } else {
       const d = await res.json().catch(() => ({}));
       toast.error(d.error || "Error al escanear subred");
@@ -92,7 +105,7 @@ export default function RedIpamPage() {
     <div className="space-y-6">
       <PageHeader
         title="Mapa de Red y Direcciones IP (IPAM)"
-        description="Cuadrícula visual de 254 IPs por subred, detección de IPs duplicadas o desconocidas y diagrama topológico."
+        description="Gestión sin clases multi-CIDR (/16–/30) y multi-sede/VLAN con fingerprinting OUI/puertos y topología."
       />
 
       <Tabs value={tab} onValueChange={setTab}>
@@ -109,15 +122,18 @@ export default function RedIpamPage() {
           <IpamGridView
             subnets={subnets}
             activeSubnetId={activeSubnetId}
-            onSelectSubnet={setActiveSubnetId}
+            onSelectSubnet={handleSelectSubnet}
             cells={cells}
+            blockIndex={blockIndex}
+            onBlockChange={setBlockIndex}
+            paginationBlocks={paginationBlocks}
             scanning={scanning}
             onScanNow={handleScanNow}
             onAutodetect={handleAutodetect}
             onOpenNewSubnet={() => setShowNewSubnet(true)}
             onCellActionSuccess={() => {
               loadSubnets();
-              if (activeSubnetId) loadGrid(activeSubnetId);
+              if (activeSubnetId) loadGrid(activeSubnetId, blockIndex);
               loadTopology();
             }}
           />
@@ -136,6 +152,7 @@ export default function RedIpamPage() {
         onOpenChange={setShowNewSubnet}
         onCreated={async (subnetId) => {
           await loadSubnets();
+          setBlockIndex(0);
           setActiveSubnetId(subnetId);
         }}
       />

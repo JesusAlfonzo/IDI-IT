@@ -87,7 +87,7 @@ export default function LicenciaDetailPage() {
 
   useEffect(() => {
     load();
-    fetch("/api/assets")
+    fetch("/api/assets?compact=1")
       .then((r) => (r.ok ? r.json() : { assets: [] }))
       .then((d) => setAssets(d.assets || []))
       .catch(() => {});

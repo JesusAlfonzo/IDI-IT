@@ -7,9 +7,12 @@ import {
   Building2,
   Users,
   UserPlus,
+  UserX,
   FileCheck,
   Printer,
   RotateCcw,
+  CheckCircle2,
+  Loader2,
 } from "lucide-react";
 import { formatDateES } from "@shared/constants";
 import { PageHeader } from "@/components/shared/page-header";
@@ -20,6 +23,7 @@ import {
   CardGridSkeleton,
 } from "@/components/shared/loading-skeleton";
 import { useConfirm } from "@/components/shared/confirm-dialog";
+import { BulkImportDialog } from "@/features/import/components/BulkImportDialog";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,6 +31,14 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Table,
   TableBody,
@@ -49,9 +61,20 @@ interface Employee {
   position: string | null;
   email: string | null;
   phone: string | null;
+  active?: boolean;
+  offboardedAt?: string | null;
   department: { id: number; name: string } | null;
   licenseSeats?: { id: number; license: { id: number; name: string } }[];
-  _count: { assets: number };
+  _count: { assets: number; licenseSeats?: number };
+}
+
+interface OffboardResult {
+  employeeName: string;
+  reportId: number;
+  reportCode: string;
+  returnedAssetsCount: number;
+  releasedSeatsCount: number;
+  flaggedVaultCount: number;
 }
 
 interface Assignment {
@@ -77,6 +100,8 @@ interface AssetOption {
   id: number;
   assetCode: string;
   name: string;
+  status?: string;
+  assignedEmployeeId?: number | null;
 }
 
 export default function PersonalPage() {
@@ -101,6 +126,14 @@ export default function PersonalPage() {
   const [asgEmpId, setAsgEmpId] = useState("");
   const [asgNotes, setAsgNotes] = useState("");
 
+  // Offboarding Paz y Salvo TI state
+  const [offboardTarget, setOffboardTarget] = useState<Employee | null>(null);
+  const [offboardNotes, setOffboardNotes] = useState("");
+  const [offboarding, setOffboarding] = useState(false);
+  const [offboardSuccess, setOffboardSuccess] = useState<OffboardResult | null>(
+    null
+  );
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
@@ -114,7 +147,9 @@ export default function PersonalPage() {
         fetch("/api/assignments").then((r) =>
           r.ok ? r.json() : { assignments: [] }
         ),
-        fetch("/api/assets").then((r) => (r.ok ? r.json() : { assets: [] })),
+        fetch("/api/assets?compact=1").then((r) =>
+          r.ok ? r.json() : { assets: [] }
+        ),
       ]);
       setDepartments(d.departments || []);
       setEmployees(e.employees || []);
@@ -219,13 +254,103 @@ export default function PersonalPage() {
     loadAll();
   }
 
+  async function executeOffboard(e: React.FormEvent) {
+    e.preventDefault();
+    if (!offboardTarget) return;
+    setOffboarding(true);
+    try {
+      const res = await fetch(
+        `/api/organization/employees/${offboardTarget.id}/offboard`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            notes: offboardNotes.trim() || undefined,
+          }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || "No se pudo completar el Paz y Salvo TI.");
+        return;
+      }
+
+      const summary: OffboardResult = {
+        employeeName: offboardTarget.fullName,
+        reportId: data.reportId,
+        reportCode: data.reportCode,
+        returnedAssetsCount: data.returnedAssetsCount,
+        releasedSeatsCount: data.releasedSeatsCount,
+        flaggedVaultCount: data.flaggedVaultCount,
+      };
+
+      setOffboardSuccess(summary);
+      setOffboardTarget(null);
+      setOffboardNotes("");
+      toast.success(`Paz y Salvo TI emitido (${data.reportCode})`);
+      loadAll();
+    } catch {
+      toast.error("Error de red al procesar la baja del empleado.");
+    } finally {
+      setOffboarding(false);
+    }
+  }
+
+  const activeAssignedAssetIds = new Set(
+    assignments.filter((a) => !a.returnedDate).map((a) => a.asset.id)
+  );
+  const assignableAssets = assets.filter(
+    (a) =>
+      a.status !== "DADO_DE_BAJA" &&
+      !a.assignedEmployeeId &&
+      !activeAssignedAssetIds.has(a.id)
+  );
+  const activeEmployees = employees.filter((emp) => emp.active !== false);
+
   return (
     <div className="space-y-6">
       <PageHeader
         icon={Users}
         title="Personal, Áreas y Actas de Entrega"
         description="Asigna equipos a colaboradores y genera actas formales de responsabilidad con firmas."
+        actions={<BulkImportDialog entity="employees" onSuccess={loadAll} />}
       />
+
+      {offboardSuccess && (
+        <Card className="border-emerald-500/40 bg-emerald-500/10 p-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <CheckCircle2 className="size-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+              <div className="space-y-0.5 text-xs">
+                <p className="font-semibold text-foreground">
+                  Acta de Paz y Salvo TI generada ({offboardSuccess.reportCode}) —{" "}
+                  {offboardSuccess.employeeName}
+                </p>
+                <p className="text-muted-foreground">
+                  {offboardSuccess.returnedAssetsCount} equipo(s) reingresado(s) a almacén ·{" "}
+                  {offboardSuccess.releasedSeatsCount} licencia(s) liberada(s) ·{" "}
+                  {offboardSuccess.flaggedVaultCount} credencial(es) marcada(s) para rotación.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button size="sm" asChild>
+                <Link href={`/reportes/${offboardSuccess.reportId}`}>
+                  <Printer className="size-3.5" />
+                  Imprimir Acta Paz y Salvo
+                </Link>
+              </Button>
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={() => setOffboardSuccess(null)}
+              >
+                Cerrar
+              </Button>
+            </div>
+          </div>
+        </Card>
+      )}
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="flex-wrap h-auto justify-start max-w-full">
@@ -255,7 +380,7 @@ export default function PersonalPage() {
                   onChange={(e) => setAsgAssetId(e.target.value)}
                 >
                   <option value="">Selecciona equipo...</option>
-                  {assets.map((a) => (
+                  {assignableAssets.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.assetCode} - {a.name}
                     </option>
@@ -270,7 +395,7 @@ export default function PersonalPage() {
                   onChange={(e) => setAsgEmpId(e.target.value)}
                 >
                   <option value="">Selecciona empleado...</option>
-                  {employees.map((emp) => (
+                  {activeEmployees.map((emp) => (
                     <option key={emp.id} value={emp.id}>
                       {emp.fullName}
                     </option>
@@ -439,44 +564,86 @@ export default function PersonalPage() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Nombre</TableHead>
-                    <TableHead>Cargo</TableHead>
-                    <TableHead>Departamento</TableHead>
+                    <TableHead>Cargo / Área</TableHead>
+                    <TableHead>Estado</TableHead>
                     <TableHead>Equipos</TableHead>
                     <TableHead>Licencias asignadas</TableHead>
+                    <TableHead className="text-right">Acciones</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {employees.map((e) => (
-                    <TableRow key={e.id}>
-                      <TableCell className="font-medium text-xs">
-                        {e.fullName}
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {e.position || "—"}
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {e.department?.name || "—"}
-                      </TableCell>
-                      <TableCell className="font-semibold tabular-nums text-xs">
-                        {e._count.assets}
-                      </TableCell>
-                      <TableCell className="text-xs">
-                        {e.licenseSeats && e.licenseSeats.length > 0 ? (
-                          <div className="flex flex-wrap gap-1">
-                            {e.licenseSeats.map((ls) => (
-                              <Badge key={ls.id} variant="secondary" asChild>
-                                <Link href={`/licencias/${ls.license.id}`}>
-                                  {ls.license.name}
-                                </Link>
-                              </Badge>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">0</span>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {employees.map((e) => {
+                    const isActive = e.active !== false;
+                    return (
+                      <TableRow key={e.id}>
+                        <TableCell className="font-medium text-xs">
+                          <p>{e.fullName}</p>
+                          {e.email && (
+                            <p className="text-[11px] text-muted-foreground font-normal">
+                              {e.email}
+                            </p>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          <p className="text-foreground/90">{e.position || "—"}</p>
+                          <p className="text-[11px]">{e.department?.name || "Sin área"}</p>
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          {isActive ? (
+                            <StatusBadge tone="success">Activo</StatusBadge>
+                          ) : (
+                            <div className="space-y-0.5">
+                              <StatusBadge tone="neutral" dot={false}>
+                                Baja / Paz y Salvo
+                              </StatusBadge>
+                              {e.offboardedAt && (
+                                <p className="text-[10px] text-muted-foreground">
+                                  {formatDateES(e.offboardedAt)}
+                                </p>
+                              )}
+                            </div>
+                          )}
+                        </TableCell>
+                        <TableCell className="font-semibold tabular-nums text-xs">
+                          {e._count.assets}
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          {e.licenseSeats && e.licenseSeats.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {e.licenseSeats.map((ls) => (
+                                <Badge key={ls.id} variant="secondary" asChild>
+                                  <Link href={`/licencias/${ls.license.id}`}>
+                                    {ls.license.name}
+                                  </Link>
+                                </Badge>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground">0</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {isActive ? (
+                            <Button
+                              variant="outline"
+                              size="xs"
+                              onClick={() => {
+                                setOffboardTarget(e);
+                                setOffboardNotes("");
+                              }}
+                            >
+                              <UserX className="size-3.5 text-rose-600 dark:text-rose-400" />
+                              Paz y Salvo TI
+                            </Button>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground">
+                              Desvinculado
+                            </span>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
             </Card>
@@ -546,6 +713,102 @@ export default function PersonalPage() {
           )}
         </TabsContent>
       </Tabs>
+
+      {/* Offboarding Paz y Salvo TI Modal */}
+      <Dialog
+        open={Boolean(offboardTarget)}
+        onOpenChange={(open) => {
+          if (!open && !offboarding) {
+            setOffboardTarget(null);
+            setOffboardNotes("");
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <FileCheck className="size-4 text-emerald-600 dark:text-emerald-400" />
+              Emitir Paz y Salvo TI (Baja en 1 clic)
+            </DialogTitle>
+            <DialogDescription>
+              Proceso integral de cierre tecnológico para{" "}
+              <strong className="text-foreground">
+                {offboardTarget?.fullName}
+              </strong>
+              .
+            </DialogDescription>
+          </DialogHeader>
+
+          {offboardTarget && (
+            <form onSubmit={executeOffboard} className="space-y-4">
+              <div className="rounded-lg border border-border bg-muted/40 p-3.5 text-xs space-y-1.5">
+                <p className="font-semibold text-foreground">
+                  Acciones automáticas que se ejecutarán:
+                </p>
+                <ul className="list-disc pl-4 space-y-1 text-muted-foreground">
+                  <li>
+                    Cierre de actas abiertas y reingreso a almacén de{" "}
+                    <strong className="text-foreground">
+                      {offboardTarget._count.assets} equipo(s)
+                    </strong>{" "}
+                    asignado(s).
+                  </li>
+                  <li>
+                    Liberación inmediata de{" "}
+                    <strong className="text-foreground">
+                      {offboardTarget.licenseSeats?.length ?? 0} licencia(s)
+                    </strong>{" "}
+                    de software activas.
+                  </li>
+                  <li>
+                    Alerta de rotación obligatoria sobre credenciales compartidas
+                    vinculadas a sus equipos.
+                  </li>
+                  <li>
+                    Emisión de certificado oficial imprimible{" "}
+                    <strong className="text-foreground">PZS-AAAA-XXXX</strong> con
+                    doble bloque de firmas.
+                  </li>
+                </ul>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Observaciones de recepción / estado físico (opcional)</Label>
+                <Input
+                  value={offboardNotes}
+                  onChange={(e) => setOffboardNotes(e.target.value)}
+                  placeholder="Ej: Entregó laptop, cargador original y credencial sin daños"
+                />
+              </div>
+
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={offboarding}
+                  onClick={() => setOffboardTarget(null)}
+                >
+                  Cancelar
+                </Button>
+                <Button type="submit" size="sm" disabled={offboarding}>
+                  {offboarding ? (
+                    <>
+                      <Loader2 className="size-3.5 animate-spin" />
+                      Procesando Paz y Salvo...
+                    </>
+                  ) : (
+                    <>
+                      <FileCheck className="size-3.5" />
+                      Confirmar Paz y Salvo TI
+                    </>
+                  )}
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

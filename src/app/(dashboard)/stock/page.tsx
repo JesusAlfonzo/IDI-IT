@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useRef, useState, useCallback } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
@@ -19,6 +19,7 @@ import {
 import { exportStockExcel } from "@/features/stock/export-stock-excel";
 import { StockMovementDialog } from "@/features/stock/components/StockMovementDialog";
 import { StockCreateItemDialog } from "@/features/stock/components/StockCreateItemDialog";
+import { BulkImportDialog } from "@/features/import/components/BulkImportDialog";
 import type {
   AssetOption, StockItemRow, StockLocation, StockMovementTarget, SupplierOption, TicketOption,
 } from "@/features/stock/types";
@@ -52,11 +53,21 @@ export default function StockPage() {
     }
   }, []);
 
+  const catalogsLoaded = useRef(false);
+  const modalOpen = showNew || movModal !== null;
+
   useEffect(() => {
     load();
+  }, [load]);
+
+  useEffect(() => {
+    if (!modalOpen || catalogsLoaded.current) return;
+    catalogsLoaded.current = true;
     Promise.all([
-      fetch("/api/assets").then((r) => (r.ok ? r.json() : { assets: [] })),
-      fetch("/api/tickets").then((r) => (r.ok ? r.json() : { tickets: [] })),
+      fetch("/api/assets?compact=1").then((r) => (r.ok ? r.json() : { assets: [] })),
+      fetch("/api/tickets?status=ABIERTO&page=1&pageSize=100").then((r) =>
+        r.ok ? r.json() : { tickets: [] }
+      ),
       fetch("/api/suppliers").then((r) => (r.ok ? r.json() : { suppliers: [] })),
     ])
       .then(([a, t, s]) => {
@@ -64,8 +75,8 @@ export default function StockPage() {
         setTickets(t.tickets || []);
         setSuppliers(s.suppliers || []);
       })
-      .catch(() => {});
-  }, [load]);
+      .catch(() => { catalogsLoaded.current = false; });
+  }, [modalOpen]);
 
   const displayed = onlyLow ? items.filter((i) => i.lowStock) : items;
 
@@ -79,10 +90,11 @@ export default function StockPage() {
           .join(" · ")}) con alertas de reposición y kardex.`}
         actions={
           <>
+            <BulkImportDialog entity="stock" onSuccess={load} />
             <Button
               variant="outline"
               size="sm"
-              onClick={() => exportStockExcel(items, locations)}
+              onClick={() => void exportStockExcel(items, locations)}
             >
               <Download className="size-3.5" />
               Excel / Lista de compras

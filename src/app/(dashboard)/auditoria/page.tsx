@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
-import * as XLSX from "xlsx";
 import { toast } from "sonner";
 import {
   ClipboardList,
@@ -49,6 +48,17 @@ const ACTION_LABELS: Record<string, { label: string; tone: StatusTone }> = {
   LOGIN: { label: "Inicio sesión", tone: "info" },
   LOGIN_FAILED: { label: "Login fallido", tone: "danger" },
   COMMENT: { label: "Comentario", tone: "neutral" },
+  VIEW_SECRET: { label: "Lectura secreto", tone: "warning" },
+  VAULT_UNLOCK: { label: "Desbloqueo bóveda", tone: "warning" },
+  SEAT_ASSIGN: { label: "Asignación puesto", tone: "success" },
+  SEAT_RELEASE: { label: "Liberación puesto", tone: "neutral" },
+  STOCK_ENTRADA: { label: "Entrada stock", tone: "success" },
+  STOCK_SALIDA: { label: "Salida stock", tone: "warning" },
+  STOCK_TRANSFERENCIA: { label: "Transferencia stock", tone: "info" },
+  STOCK_AJUSTE: { label: "Ajuste stock", tone: "info" },
+  RENEW: { label: "Renovación", tone: "success" },
+  SUBNET_SCAN: { label: "Escaneo subred", tone: "info" },
+  AGENT_AUTOCREATE: { label: "Auto-registro agente", tone: "success" },
 };
 
 const ENTITY_LABELS: Record<string, string> = {
@@ -62,6 +72,18 @@ const ENTITY_LABELS: Record<string, string> = {
   Department: "Departamentos",
   Employee: "Personal",
   Setting: "Configuración",
+  VaultItem: "Credenciales (Bóveda)",
+  VaultFolder: "Carpetas de Bóveda",
+  License: "Licencias",
+  Contract: "Contratos",
+  Supplier: "Proveedores",
+  StockItem: "Artículos de Stock",
+  StockLocation: "Almacenes",
+  KbArticle: "Base de Conocimiento",
+  Subnet: "Subredes IP",
+  IpReservation: "Reservas IP",
+  Attachment: "Adjuntos",
+  Agent: "Agentes",
 };
 
 export default function AuditoriaPage() {
@@ -70,6 +92,7 @@ export default function AuditoriaPage() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const [forbidden, setForbidden] = useState(false);
 
   const [entity, setEntity] = useState("ALL");
@@ -104,24 +127,52 @@ export default function AuditoriaPage() {
     load();
   }, [load]);
 
-  function exportExcel() {
-    const rows = logs.map((l) => ({
-      Fecha: new Date(l.createdAt).toLocaleString("es-ES"),
-      Usuario: l.userName || "Sistema",
-      Acción: ACTION_LABELS[l.action]?.label || l.action,
-      Módulo: ENTITY_LABELS[l.entity] || l.entity,
-      Elemento: l.entityLabel || l.entityId || "",
-      Cambios: l.changes ? JSON.stringify(l.changes) : "",
-      IP: l.ip || "",
-    }));
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(
-      wb,
-      XLSX.utils.json_to_sheet(rows),
-      "Auditoría"
-    );
-    XLSX.writeFile(wb, `auditoria_idi_it_p${page}.xlsx`);
-    toast.success("Bitácora exportada a Excel");
+  async function exportExcel() {
+    setExporting(true);
+    try {
+      const params = new URLSearchParams({
+        page: "1",
+        pageSize: "5000",
+        export: "1",
+      });
+      if (entity !== "ALL") params.set("entity", entity);
+      if (action !== "ALL") params.set("action", action);
+      if (from) params.set("from", from);
+      if (to) params.set("to", to);
+
+      const res = await fetch(`/api/audit?${params.toString()}`);
+      if (!res.ok) {
+        toast.error("No se pudo exportar la bitácora.");
+        return;
+      }
+      const d = await res.json();
+      const exportLogs: AuditRow[] = d.logs || [];
+      const rows = exportLogs.map((l) => ({
+        Fecha: new Date(l.createdAt).toLocaleString("es-ES"),
+        Usuario: l.userName || "Sistema",
+        Acción: ACTION_LABELS[l.action]?.label || l.action,
+        Módulo: ENTITY_LABELS[l.entity] || l.entity,
+        Elemento: l.entityLabel || l.entityId || "",
+        Cambios: l.changes ? JSON.stringify(l.changes) : "",
+        IP: l.ip || "",
+      }));
+      const XLSX = await import("xlsx");
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(rows),
+        "Auditoría"
+      );
+      XLSX.writeFile(
+        wb,
+        `auditoria_idi_it_${new Date().toISOString().slice(0, 10)}.xlsx`
+      );
+      toast.success(`Bitácora exportada a Excel (${rows.length} registros)`);
+    } catch {
+      toast.error("Error de conexión al exportar la bitácora.");
+    } finally {
+      setExporting(false);
+    }
   }
 
   if (forbidden) {
@@ -146,11 +197,11 @@ export default function AuditoriaPage() {
             </Button>
             <Button
               size="sm"
-              disabled={logs.length === 0}
+              disabled={logs.length === 0 || exporting}
               onClick={exportExcel}
             >
               <Download className="size-3.5" />
-              Exportar Excel
+              {exporting ? "Exportando..." : "Exportar Excel"}
             </Button>
           </>
         }

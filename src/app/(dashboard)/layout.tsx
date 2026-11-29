@@ -10,7 +10,7 @@ export default async function DashboardLayout({
 }) {
   const session = await getCurrentSession();
   if (!session) {
-    redirect("/login");
+    redirect("/login?expired=1");
   }
 
   return (

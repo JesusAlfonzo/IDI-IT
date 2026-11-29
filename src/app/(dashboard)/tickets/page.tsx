@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useCallback, Suspense } from "react";
+import React, { useEffect, useRef, useState, useCallback, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
@@ -156,12 +156,18 @@ function TicketsContent() {
     loadTickets();
   }, [loadTickets]);
 
+  const assetsLoaded = useRef(false);
+
   useEffect(() => {
-    fetch("/api/assets")
+    if (!showCreate || assetsLoaded.current) return;
+    assetsLoaded.current = true;
+    fetch("/api/assets?compact=1")
       .then((r) => (r.ok ? r.json() : { assets: [] }))
       .then((d) => setAssets(d.assets || []))
-      .catch(() => {});
-  }, []);
+      .catch(() => {
+        assetsLoaded.current = false;
+      });
+  }, [showCreate]);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();

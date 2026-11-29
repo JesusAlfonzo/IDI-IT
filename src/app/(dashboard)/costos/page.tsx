@@ -2,9 +2,17 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
-import * as XLSX from "xlsx";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { DollarSign, Download, FileText } from "lucide-react";
+import {
+  DollarSign,
+  Download,
+  FileText,
+  Sparkles,
+  AlertTriangle,
+  TrendingDown,
+  ExternalLink,
+} from "lucide-react";
 import {
   ResponsiveContainer,
   BarChart,
@@ -20,11 +28,41 @@ import { PageLoadingSkeleton } from "@/components/shared/loading-skeleton";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
+import { Badge } from "@/components/ui/badge";
 
 interface Bucket {
   USD: number;
   local: number;
   combinedUsd: number | null;
+}
+
+interface LifecycleCandidate {
+  id: number;
+  assetCode: string;
+  name: string;
+  category: string;
+  status: string;
+  purchaseDate: string | null;
+  purchaseCostUsd: number;
+  cumulativeRepairUsd: number;
+  usefulLifeYears: number;
+  ageYears: number | null;
+  bookValueUsd: number;
+  depreciationPct: number;
+  spendRatioPct: number;
+  eolReached: boolean;
+  recommendation: "OK" | "OBSERVAR" | "REEMPLAZAR";
+  reason: string;
+}
+
+interface FleetLifecycleData {
+  totalPurchaseUsd: number;
+  totalBookValueUsd: number;
+  totalDepreciationUsd: number;
+  eolCount: number;
+  replaceCount: number;
+  observeCount: number;
+  candidates: LifecycleCandidate[];
 }
 
 interface CostData {
@@ -46,13 +84,16 @@ interface CostData {
     local: number;
     combinedUsd: number;
   }[];
+  lifecycle?: FleetLifecycleData;
 }
 
 export default function CostosPage() {
+  const router = useRouter();
   const currentYear = new Date().getFullYear();
   const [year, setYear] = useState(currentYear);
   const [data, setData] = useState<CostData | null>(null);
   const [forbidden, setForbidden] = useState(false);
+  const [generatingDigest, setGeneratingDigest] = useState(false);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/costs?year=${year}`);
@@ -67,8 +108,32 @@ export default function CostosPage() {
     load();
   }, [load]);
 
-  function exportExcel() {
+  async function handleGenerateDigest() {
+    setGeneratingDigest(true);
+    try {
+      const res = await fetch("/api/costs", { method: "POST" });
+      if (res.status === 403) {
+        toast.error("Solo un Administrador puede generar el Digest Ejecutivo.");
+        return;
+      }
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || "No se pudo generar el Digest Ejecutivo.");
+        return;
+      }
+      const d = await res.json();
+      toast.success(`Digest Ejecutivo generado (${d.report.reportCode})`);
+      router.push(`/reportes/${d.report.id}`);
+    } catch {
+      toast.error("Error de red al generar el Digest Ejecutivo.");
+    } finally {
+      setGeneratingDigest(false);
+    }
+  }
+
+  async function exportExcel() {
     if (!data) return;
+    const XLSX = await import("xlsx");
     const cur = data.finance.localCurrency;
     const rows = [
       {
@@ -131,6 +196,11 @@ export default function CostosPage() {
         : ".")
   );
 
+  const lifecycle = data.lifecycle;
+  const flaggedCandidates = (lifecycle?.candidates ?? []).filter(
+    (c) => c.recommendation === "REEMPLAZAR" || c.recommendation === "OBSERVAR"
+  );
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -154,6 +224,15 @@ export default function CostosPage() {
             <Button variant="outline" size="sm" onClick={exportExcel}>
               <Download className="size-3.5" />
               Excel
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={generatingDigest}
+              onClick={handleGenerateDigest}
+            >
+              <Sparkles className="size-3.5" />
+              {generatingDigest ? "Generando..." : "Generar Digest Ejecutivo"}
             </Button>
             <Button size="sm" asChild>
               <Link href={`/reportes?nuevo=1&resumen=${reportPrefill}`}>
@@ -300,6 +379,164 @@ export default function CostosPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Fleet Depreciation & Repair vs Replace Section */}
+      {lifecycle && (
+        <Card>
+          <CardHeader className="space-y-1">
+            <CardTitle className="flex items-center gap-2">
+              <TrendingDown className="size-4 text-muted-foreground" />
+              Depreciación de Flota y Semáforo Reparar vs. Reemplazar
+            </CardTitle>
+            <p className="text-xs text-muted-foreground">
+              Depreciación lineal por categoría y evaluación acumulada de mantenimientos + repuestos frente al valor de adquisición.
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <StatCard
+                label="Valor de Compra"
+                value={`$${lifecycle.totalPurchaseUsd.toLocaleString("es-ES", {
+                  maximumFractionDigits: 2,
+                })} USD`}
+                subtext={`Depreciación acumulada: $${lifecycle.totalDepreciationUsd.toLocaleString(
+                  "es-ES",
+                  { maximumFractionDigits: 2 }
+                )} USD`}
+                icon={DollarSign}
+                tone="info"
+              />
+              <StatCard
+                label="Valor en Libros Actual"
+                value={`$${lifecycle.totalBookValueUsd.toLocaleString("es-ES", {
+                  maximumFractionDigits: 2,
+                })} USD`}
+                subtext={`${lifecycle.eolCount} equipo(s) en fin de vida útil (EOL)`}
+                icon={TrendingDown}
+                tone="success"
+              />
+              <StatCard
+                label="Equipos para Reemplazo"
+                value={`${lifecycle.replaceCount}`}
+                subtext={`${lifecycle.observeCount} equipo(s) adicionales en observación`}
+                icon={AlertTriangle}
+                tone={lifecycle.replaceCount > 0 ? "danger" : "success"}
+              />
+            </div>
+
+            {flaggedCandidates.length === 0 ? (
+              <div className="rounded-lg border border-border bg-muted/20 p-6 text-center text-sm text-muted-foreground">
+                Toda la flota activa se encuentra dentro de parámetros óptimos de vida útil y costo de reparación.
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-lg border border-border">
+                <table className="w-full text-xs">
+                  <thead className="bg-muted/40 text-muted-foreground border-b border-border">
+                    <tr>
+                      <th className="text-left font-medium px-3 py-2.5">Equipo</th>
+                      <th className="text-left font-medium px-3 py-2.5">Antigüedad</th>
+                      <th className="text-right font-medium px-3 py-2.5">Valor Compra</th>
+                      <th className="text-right font-medium px-3 py-2.5">
+                        Gasto Reparación (%)
+                      </th>
+                      <th className="text-right font-medium px-3 py-2.5">
+                        Valor en Libros
+                      </th>
+                      <th className="text-left font-medium px-3 py-2.5">Semáforo</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {flaggedCandidates.map((c) => {
+                      const isReplace = c.recommendation === "REEMPLAZAR";
+                      return (
+                        <tr
+                          key={c.id}
+                          className="hover:bg-muted/30 transition-colors"
+                        >
+                          <td className="px-3 py-2.5">
+                            <Link
+                              href={`/equipos/${c.id}`}
+                              className="inline-flex items-center gap-1.5 font-medium text-foreground hover:underline"
+                            >
+                              <span className="font-mono text-[11px] text-muted-foreground">
+                                {c.assetCode}
+                              </span>
+                              <span>{c.name}</span>
+                              <ExternalLink className="size-3 text-muted-foreground shrink-0" />
+                            </Link>
+                            <div className="text-[11px] text-muted-foreground">
+                              {c.category}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 tabular-nums">
+                            {c.ageYears !== null ? (
+                              <span>
+                                {c.ageYears.toFixed(1)} / {c.usefulLifeYears} años
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground">Sin fecha</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">
+                            ${c.purchaseCostUsd.toLocaleString("es-ES", {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">
+                            <div className="font-medium text-foreground">
+                              ${c.cumulativeRepairUsd.toLocaleString("es-ES", {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}
+                            </div>
+                            <div
+                              className={`text-[11px] ${
+                                c.spendRatioPct >= 50
+                                  ? "text-red-600 dark:text-red-400 font-medium"
+                                  : c.spendRatioPct >= 35
+                                    ? "text-amber-600 dark:text-amber-400"
+                                    : "text-muted-foreground"
+                              }`}
+                            >
+                              {c.spendRatioPct.toFixed(1)}%
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">
+                            ${c.bookValueUsd.toLocaleString("es-ES", {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <div className="flex flex-col gap-1">
+                              <div>
+                                <Badge
+                                  variant="outline"
+                                  className={
+                                    isReplace
+                                      ? "border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300"
+                                      : "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                                  }
+                                >
+                                  {c.recommendation}
+                                </Badge>
+                              </div>
+                              <span className="text-[11px] text-muted-foreground">
+                                {c.reason}
+                              </span>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

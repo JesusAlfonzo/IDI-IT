@@ -1,8 +1,7 @@
 "use client";
 
-import React, { useEffect, useState, useCallback, Suspense } from "react";
+import React, { useEffect, useRef, useState, useCallback, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import * as XLSX from "xlsx";
 import { toast } from "sonner";
 import { Plus, Search, Download, Monitor, RotateCcw } from "lucide-react";
 import { ASSET_CATEGORIES, ASSET_STATUSES, getCategoryLabel, getStatusMeta, formatDateES } from "@shared/constants";
@@ -17,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { NativeSelect } from "@/components/ui/native-select";
 import { AssetsTable } from "@/features/assets/components/AssetsTable";
 import { AssetCreateDialog } from "@/features/assets/components/AssetCreateDialog";
+import { BulkImportDialog } from "@/features/import/components/BulkImportDialog";
 import type { AssetRow, DepartmentOption, EmployeeOption, SupplierOption } from "@/features/assets/types";
 
 function EquiposContent() {
@@ -81,7 +81,11 @@ function EquiposContent() {
     loadAssets();
   }, [loadAssets]);
 
+  const catalogsLoaded = useRef(false);
+
   useEffect(() => {
+    if (!showModal || catalogsLoaded.current) return;
+    catalogsLoaded.current = true;
     Promise.all([
       fetch("/api/organization/departments").then((r) => (r.ok ? r.json() : { departments: [] })),
       fetch("/api/organization/employees").then((r) => (r.ok ? r.json() : { employees: [] })),
@@ -92,8 +96,8 @@ function EquiposContent() {
         setEmployees(e.employees || []);
         setSuppliersList(s.suppliers || []);
       })
-      .catch(() => {});
-  }, []);
+      .catch(() => { catalogsLoaded.current = false; });
+  }, [showModal]);
 
   async function exportToExcel() {
     const params = buildFilterParams();
@@ -102,7 +106,7 @@ function EquiposContent() {
       toast.error("No se pudo exportar el inventario");
       return;
     }
-    const data = await res.json();
+    const [XLSX, data] = await Promise.all([import("xlsx"), res.json()]);
     const allAssets: AssetRow[] = data.assets || [];
     const rows = allAssets.map((a) => ({
       Código: a.assetCode,
@@ -135,6 +139,7 @@ function EquiposContent() {
         description="Computadoras, servidores, switches, periféricos y telefonía IP registrados."
         actions={
           <>
+            <BulkImportDialog entity="assets" onSuccess={loadAssets} />
             <Button variant="outline" size="sm" onClick={exportToExcel}>
               <Download className="size-3.5" />
               Exportar Excel

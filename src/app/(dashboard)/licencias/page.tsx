@@ -3,7 +3,14 @@
 import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { KeyRound, KeySquare, Plus, ArrowUpRight } from "lucide-react";
+import {
+  KeyRound,
+  KeySquare,
+  Plus,
+  ArrowUpRight,
+  Pencil,
+  Bot,
+} from "lucide-react";
 import {
   LICENSE_TYPES,
   BILLING_CYCLES,
@@ -34,11 +41,14 @@ interface LicenseRow {
   id: number;
   name: string;
   vendor: string | null;
+  matchPattern: string | null;
+  supplierId: number | null;
   licenseType: string;
   seatsTotal: number;
   seatsUsed: number;
   seatsAvailable: number;
   overused: boolean;
+  accountEmail: string | null;
   expiryDate: string | null;
   autoRenew: boolean;
   cost: string | null;
@@ -53,10 +63,12 @@ export default function LicenciasPage() {
   const [suppliers, setSuppliers] = useState<{ id: number; name: string }[]>([]);
   const [filter, setFilter] = useState("ALL");
   const [loading, setLoading] = useState(true);
-  const [showCreate, setShowCreate] = useState(false);
+  const [showDialog, setShowDialog] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
 
   const [name, setName] = useState("");
   const [vendor, setVendor] = useState("");
+  const [matchPattern, setMatchPattern] = useState("");
   const [supplierId, setSupplierId] = useState("");
   const [licenseType, setLicenseType] = useState("SUSCRIPCION");
   const [seatsTotal, setSeatsTotal] = useState("10");
@@ -82,39 +94,79 @@ export default function LicenciasPage() {
       .then((d) => setSuppliers(d.suppliers || []));
   }, [load]);
 
-  async function handleCreate(e: React.FormEvent) {
+  function openCreateDialog() {
+    setEditingId(null);
+    setName("");
+    setVendor("");
+    setMatchPattern("");
+    setSupplierId("");
+    setLicenseType("SUSCRIPCION");
+    setSeatsTotal("10");
+    setLicenseKey("");
+    setAccountEmail("");
+    setExpiryDate("");
+    setAutoRenew(false);
+    setCost("");
+    setCurrency("USD");
+    setBillingCycle("ANUAL");
+    setShowDialog(true);
+  }
+
+  function openEditDialog(l: LicenseRow) {
+    setEditingId(l.id);
+    setName(l.name);
+    setVendor(l.vendor || "");
+    setMatchPattern(l.matchPattern || "");
+    setSupplierId(l.supplierId ? String(l.supplierId) : "");
+    setLicenseType(l.licenseType);
+    setSeatsTotal(String(l.seatsTotal));
+    setLicenseKey("");
+    setAccountEmail(l.accountEmail || "");
+    setExpiryDate(l.expiryDate ? l.expiryDate.slice(0, 10) : "");
+    setAutoRenew(Boolean(l.autoRenew));
+    setCost(l.cost != null ? String(l.cost) : "");
+    setCurrency(l.currency || "USD");
+    setBillingCycle(l.billingCycle || "ANUAL");
+    setShowDialog(true);
+  }
+
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/licenses", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name,
-        vendor,
-        supplierId: supplierId ? Number(supplierId) : null,
-        licenseType,
-        seatsTotal: Number(seatsTotal),
-        licenseKey: licenseKey || null,
-        accountEmail: accountEmail || null,
-        expiryDate: expiryDate || null,
-        autoRenew,
-        cost: cost ? Number(cost) : null,
-        currency,
-        billingCycle,
-      }),
-    });
+    const payload: Record<string, unknown> = {
+      name,
+      vendor: vendor || null,
+      matchPattern: matchPattern.trim() || null,
+      supplierId: supplierId ? Number(supplierId) : null,
+      licenseType,
+      seatsTotal: Number(seatsTotal),
+      accountEmail: accountEmail || null,
+      expiryDate: expiryDate || null,
+      autoRenew,
+      cost: cost ? Number(cost) : null,
+      currency,
+      billingCycle,
+    };
+
+    if (!editingId || licenseKey.trim()) {
+      payload.licenseKey = licenseKey.trim() || null;
+    }
+
+    const res = await fetch(
+      editingId ? `/api/licenses/${editingId}` : "/api/licenses",
+      {
+        method: editingId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }
+    );
+
     if (res.ok) {
-      toast.success("Licencia registrada");
-      setShowCreate(false);
-      setName("");
-      setVendor("");
-      setLicenseKey("");
-      setAccountEmail("");
-      setExpiryDate("");
-      setCost("");
+      toast.success(editingId ? "Licencia actualizada" : "Licencia registrada");
+      setShowDialog(false);
       load();
     } else {
       const d = await res.json();
-      toast.error(d.error || "Error al crear licencia");
+      toast.error(d.error || "Error al guardar licencia");
     }
   }
 
@@ -135,9 +187,9 @@ export default function LicenciasPage() {
       <PageHeader
         icon={KeyRound}
         title="Control Central de Licencias"
-        description="Puestos contratados frente a ocupados, fechas de vencimiento, costos y claves cifradas."
+        description="Puestos contratados frente a ocupados, patrones de conciliación del Agente, vencimientos y claves cifradas."
         actions={
-          <Button size="sm" onClick={() => setShowCreate(true)}>
+          <Button size="sm" onClick={openCreateDialog}>
             <Plus className="size-3.5" />
             Nueva licencia
           </Button>
@@ -172,7 +224,7 @@ export default function LicenciasPage() {
           title="Sin licencias registradas"
           description="Agrega tus suscripciones o licencias perpetuas para controlar puestos disponibles."
           action={
-            <Button size="sm" onClick={() => setShowCreate(true)}>
+            <Button size="sm" onClick={openCreateDialog}>
               <Plus className="size-3.5" />
               Registrar licencia
             </Button>
@@ -197,24 +249,43 @@ export default function LicenciasPage() {
                 className="card-interactive p-5 justify-between gap-3.5"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div>
+                  <div className="min-w-0">
                     <Link
                       href={`/licencias/${l.id}`}
                       className="font-semibold text-sm text-foreground hover:underline"
                     >
                       {l.name}
                     </Link>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-xs text-muted-foreground truncate">
                       {l.vendor || "Software"}
                       {l.supplier ? ` · ${l.supplier.name}` : ""}
                     </p>
+                    {l.matchPattern && (
+                      <p
+                        className="mt-1 inline-flex max-w-full items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[11px] font-mono text-muted-foreground truncate"
+                        title={`Patrón Agente: ${l.matchPattern}`}
+                      >
+                        <Bot className="size-3 shrink-0" />
+                        <span className="truncate">{l.matchPattern}</span>
+                      </p>
+                    )}
                   </div>
-                  <Button variant="ghost" size="xs" asChild>
-                    <Link href={`/licencias/${l.id}`}>
-                      Gestionar
-                      <ArrowUpRight className="size-3.5" />
-                    </Link>
-                  </Button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => openEditDialog(l)}
+                      title="Editar licencia y patrón de detección"
+                    >
+                      <Pencil className="size-3.5" />
+                    </Button>
+                    <Button variant="ghost" size="xs" asChild>
+                      <Link href={`/licencias/${l.id}`}>
+                        Gestionar
+                        <ArrowUpRight className="size-3.5" />
+                      </Link>
+                    </Button>
+                  </div>
                 </div>
 
                 {/* Seats Progress */}
@@ -275,16 +346,19 @@ export default function LicenciasPage() {
         </div>
       )}
 
-      <Dialog open={showCreate} onOpenChange={setShowCreate}>
+      <Dialog open={showDialog} onOpenChange={setShowDialog}>
         <DialogContent className="sm:max-w-xl">
           <DialogHeader>
-            <DialogTitle>Registrar nueva licencia</DialogTitle>
+            <DialogTitle>
+              {editingId ? "Editar licencia" : "Registrar nueva licencia"}
+            </DialogTitle>
             <DialogDescription>
-              Las claves de activación se almacenan cifradas con AES-256-GCM.
+              Las claves de activación se almacenan cifradas con AES-256-GCM. Configura
+              opcionalmente el patrón de software para conciliación automática.
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleCreate} className="space-y-4 pt-1">
+          <form onSubmit={handleSave} className="space-y-4 pt-1">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div className="sm:col-span-2 space-y-1.5">
                 <Label>Nombre de la licencia *</Label>
@@ -316,6 +390,20 @@ export default function LicenciasPage() {
                     </option>
                   ))}
                 </NativeSelect>
+              </div>
+              <div className="sm:col-span-2 space-y-1.5">
+                <Label>Patrón de detección del Agente</Label>
+                <Input
+                  value={matchPattern}
+                  onChange={(e) => setMatchPattern(e.target.value)}
+                  placeholder="Ej: Microsoft 365|Office Profesional"
+                  className="font-mono text-xs"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Opcional. Separa frases con <code className="font-mono">|</code> o{" "}
+                  <code className="font-mono">,</code> para conciliar instalaciones
+                  detectadas en Windows y Linux.
+                </p>
               </div>
               <div className="space-y-1.5">
                 <Label>Tipo</Label>
@@ -395,7 +483,11 @@ export default function LicenciasPage() {
                 />
               </div>
               <div className="sm:col-span-2 space-y-1.5">
-                <Label>Clave / serial de producto (cifrada)</Label>
+                <Label>
+                  {editingId
+                    ? "Nueva clave / serial (dejar vacío para conservar actual)"
+                    : "Clave / serial de producto (cifrada)"}
+                </Label>
                 <Input
                   value={licenseKey}
                   onChange={(e) => setLicenseKey(e.target.value)}
@@ -413,11 +505,13 @@ export default function LicenciasPage() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setShowCreate(false)}
+                onClick={() => setShowDialog(false)}
               >
                 Cancelar
               </Button>
-              <Button type="submit">Guardar licencia</Button>
+              <Button type="submit">
+                {editingId ? "Guardar cambios" : "Guardar licencia"}
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>
