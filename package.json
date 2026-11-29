@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "node --no-experimental-webstorage ./node_modules/next/dist/bin/next dev -H 0.0.0.0 -p 3000",
+    "dev": "node --no-experimental-webstorage ./node_modules/next/dist/bin/next dev --turbopack -H 0.0.0.0 -p 3000",
     "build": "node --no-experimental-webstorage ./node_modules/next/dist/bin/next build",
     "start": "node --no-experimental-webstorage ./node_modules/next/dist/bin/next start -H 0.0.0.0 -p 3000",
     "start:linux": "bash scripts/start.sh",
