@@ -10,7 +10,18 @@ if (fs.existsSync(envFile) && typeof process.loadEnvFile === "function") {
 }
 
 const BASELINE_MIGRATION = "0001_init";
-const npxBin = process.platform === "win32" ? "npx.cmd" : "npx";
+const prismaCliPath = path.join(process.cwd(), "node_modules", "prisma", "build", "index.js");
+
+function runPrisma(args) {
+  if (fs.existsSync(prismaCliPath)) {
+    execFileSync(process.execPath, [prismaCliPath, ...args], { stdio: "inherit" });
+    return;
+  }
+  execFileSync("npx", ["prisma", ...args], {
+    stdio: "inherit",
+    shell: process.platform === "win32",
+  });
+}
 
 async function inspectDatabaseState() {
   const prisma = new PrismaClient();
@@ -46,15 +57,11 @@ async function main() {
     console.log(
       `[db:deploy] Base de datos previa detectada (creada con db push). Registrando baseline '${BASELINE_MIGRATION}' sin alterar datos...`
     );
-    execFileSync(
-      npxBin,
-      ["prisma", "migrate", "resolve", "--applied", BASELINE_MIGRATION],
-      { stdio: "inherit" }
-    );
+    runPrisma(["migrate", "resolve", "--applied", BASELINE_MIGRATION]);
   }
 
   console.log("[db:deploy] Aplicando migraciones versionadas de Prisma...");
-  execFileSync(npxBin, ["prisma", "migrate", "deploy"], { stdio: "inherit" });
+  runPrisma(["migrate", "deploy"]);
   console.log("[db:deploy] Esquema PostgreSQL sincronizado correctamente.");
 }
 

@@ -8,6 +8,7 @@
     "start": "node --no-experimental-webstorage ./node_modules/next/dist/bin/next start -H 0.0.0.0 -p 3000",
     "start:linux": "bash scripts/start.sh",
     "start:win": "scripts\\start.bat",
+    "postinstall": "prisma generate",
     "worker": "tsx --no-experimental-webstorage --conditions=react-server scripts/worker.ts",
     "env:init": "node scripts/setup-env.mjs",
     "typecheck": "tsc --noEmit",
